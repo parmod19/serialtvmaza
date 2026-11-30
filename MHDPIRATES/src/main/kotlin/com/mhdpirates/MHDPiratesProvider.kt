@@ -17,7 +17,7 @@ class MHDPiratesProvider : MainAPI() {
     override val mainPage = mainPageOf(
         "$api/recent?limit=24&page=" to "Recent",
         "$api/movies?limit=24&page=" to "Movies",
-        "$api/shows?limit=24&page=" to "Shows"
+        "http://62.83.131.32/shows?sort=recent&page=" to "Shows"
     )
 
     private val hexId = Regex("[0-9a-f]{32}")
