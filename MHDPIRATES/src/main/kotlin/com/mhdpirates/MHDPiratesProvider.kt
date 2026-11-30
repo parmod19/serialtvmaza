@@ -85,12 +85,32 @@ class MHDPiratesProvider : MainAPI() {
     private fun List<SearchResponse>.dedupe(): List<SearchResponse> = distinctBy { it.url }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val body = app.get(request.data + page).text
         val mode = when {
             request.data.contains("/shows") -> "show"
             request.data.contains("/movies") -> "movie"
             else -> "auto"
         }
+
+        // Server ignores sort=recent for shows/movies (returns alphabetical pages),
+        // so load all pages on the first request and sort everything by created_at.
+        if (request.data.contains("/shows") || request.data.contains("/movies")) {
+            if (page > 1) return newHomePageResponse(request.name, emptyList())
+            val first = app.get(request.data + 1).text
+            val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1)
+                .coerceIn(1, 50)
+            val all = ArrayList<JSONObject>()
+            all.addAll(parseList(first))
+            for (p in 2..pages) {
+                all.addAll(parseList(app.get(request.data + p).text))
+            }
+            val items = all
+                .sortedByDescending { it.optString("created_at", "") }
+                .mapNotNull { it.toResult(mode) }
+                .dedupe()
+            return newHomePageResponse(request.name, items)
+        }
+
+        val body = app.get(request.data + page).text
         val items = parseList(body)
             .sortedByDescending { it.optString("created_at", "") }
             .mapNotNull { it.toResult(mode) }
