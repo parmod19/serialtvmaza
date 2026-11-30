@@ -93,20 +93,45 @@ class MHDPiratesProvider : MainAPI() {
 
     private fun JSONObject.created(): String = optString("created_at", "")
 
+    // One card per episode (or per movie): all file qualities are merged under one url.
+    private fun groupCards(rows: List<JSONObject>, mode: String): List<SearchResponse> {
+        val groups = LinkedHashMap<String, MutableList<JSONObject>>()
+        for (r in rows) {
+            val isEp = r.optInt("episode", 0) > 0
+            val key = if (isEp) {
+                "ep|${r.str("show_title", "title", "name", "filename")}|${r.optInt("season", 0)}|${r.optInt("episode", 0)}"
+            } else {
+                "mv|${r.str("title", "name", "filename")}|${r.str("year")}"
+            }
+            groups.getOrPut(key) { mutableListOf() }.add(r)
+        }
+        return groups.values.mapNotNull { list ->
+            val rep = list.maxByOrNull { it.optInt("quality_rank", 0) } ?: return@mapNotNull null
+            val ids = list.flatMap { it.mediaIds().ifEmpty { listOfNotNull(it.str("id", "_id")) } }.distinct()
+            if (ids.isEmpty()) return@mapNotNull null
+            val isEp = rep.optInt("episode", 0) > 0
+            val baseTitle = rep.str("show_title", "title", "name", "filename") ?: return@mapNotNull null
+            val title = if (isEp) baseTitle + rep.episodeTag() else baseTitle
+            val poster = rep.img()
+            if (isEp) {
+                newTvSeriesSearchResponse(title, "groupep:" + ids.joinToString(","), TvType.TvSeries) { posterUrl = poster }
+            } else {
+                newMovieSearchResponse(title, "groupmv:" + ids.joinToString(","), TvType.Movie) { posterUrl = poster }
+            }
+        }.dedupe()
+    }
+
     private suspend fun rowAllPages(url: String, mode: String, maxPages: Int = 200): List<SearchResponse> {
         val first = app.get(url + "1").text
         val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1).coerceIn(1, maxPages)
         val all = ArrayList<JSONObject>()
         all.addAll(parseList(first))
         for (p in 2..pages) all.addAll(parseList(app.get(url + p).text))
-        return all.sortedByDescending { it.created() }.mapNotNull { it.toResult(mode) }.dedupe()
+        return groupCards(all.sortedByDescending { it.created() }, mode)
     }
 
     private suspend fun rowFirstPage(url: String, mode: String): List<SearchResponse> =
-        parseList(app.get(url).text)
-            .sortedByDescending { it.created() }
-            .mapNotNull { it.toResult(mode) }
-            .dedupe()
+        groupCards(parseList(app.get(url).text).sortedByDescending { it.created() }, mode)
 
     private suspend fun safeRow(block: suspend () -> List<SearchResponse>): List<SearchResponse> =
         try { block() } catch (e: Exception) { emptyList() }
@@ -231,7 +256,39 @@ class MHDPiratesProvider : MainAPI() {
         }
     }
 
+    private suspend fun loadGroup(url: String): LoadResponse {
+        val ids = hexId.findAll(url).map { it.value }.distinct().toList()
+        val data = ids.joinToString(",")
+        val d = try {
+            JSONObject(app.get("$api/media/${ids.first()}").text).optJSONObject("data")
+        } catch (e: Exception) {
+            null
+        } ?: JSONObject()
+        val title = d.str("show_title", "title", "name") ?: "Video"
+        val poster = d.img()
+        val desc = d.str("description", "overview", "plot")
+        return if (url.startsWith("groupep:")) {
+            val ep = newEpisode(data) {
+                name = d.str("episode_title")
+                season = d.str("season")?.toIntOrNull()
+                episode = d.str("episode")?.toIntOrNull()
+                posterUrl = poster
+            }
+            newTvSeriesLoadResponse(title, url, TvType.TvSeries, listOf(ep)) {
+                posterUrl = poster
+                plot = desc
+            }
+        } else {
+            newMovieLoadResponse(title, url, TvType.Movie, data) {
+                posterUrl = poster
+                plot = desc
+                year = d.str("year")?.toIntOrNull()
+            }
+        }
+    }
+
     override suspend fun load(url: String): LoadResponse {
+        if (url.startsWith("groupep:") || url.startsWith("groupmv:")) return loadGroup(url)
         val id = hexId.find(url)?.value ?: url.substringAfter(":")
         return when {
             url.contains("show:") -> loadShow("show:$id", id)
