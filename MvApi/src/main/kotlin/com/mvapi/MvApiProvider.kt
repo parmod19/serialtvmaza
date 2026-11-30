@@ -16,7 +16,6 @@ class MvApiProvider : MainAPI() {
 
     override val mainPage = mainPageOf(
         "$api/recent?limit=24&page=" to "Recent",
-        "$api/trending?limit=24&page=" to "Trending",
         "$api/movies?limit=24&page=" to "Movies",
         "$api/shows?limit=24&page=" to "Shows"
     )
@@ -128,20 +127,30 @@ class MvApiProvider : MainAPI() {
             null
         } ?: JSONObject()
         val title = d.str("title", "name") ?: "Show"
-        val eps = try {
-            parseList(app.get("$api/shows/$id/episodes?limit=500").text).mapNotNull { e ->
-                val ids = e.mediaIds()
-                if (ids.isEmpty()) return@mapNotNull null
-                newEpisode(ids.joinToString(",")) {
-                    name = e.str("episode_title", "title", "name")
-                    season = e.str("season")?.toIntOrNull()
-                    episode = e.str("episode", "episode_number")?.toIntOrNull()
-                    posterUrl = e.img()
+        val eps = ArrayList<Episode>()
+        try {
+            var page = 1
+            var pages = 1
+            while (page <= pages && page <= 40) {
+                val body = app.get("$api/shows/$id/episodes?limit=24&page=$page").text
+                val pg = JSONObject(body).optJSONObject("pagination")
+                pages = pg?.optInt("pages", 1) ?: 1
+                parseList(body).forEach { e ->
+                    val ids = e.mediaIds()
+                    if (ids.isNotEmpty()) {
+                        eps.add(newEpisode(ids.joinToString(",")) {
+                            name = e.str("episode_title", "title", "name")
+                            season = e.str("season")?.toIntOrNull()
+                            episode = e.str("episode", "episode_number")?.toIntOrNull()
+                            posterUrl = e.img()
+                        })
+                    }
                 }
-            }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+                page++
+            }
         } catch (e: Exception) {
-            emptyList()
         }
+        eps.sortWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
         if (eps.isEmpty()) return loadMedia("media:$id", id)
 
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
