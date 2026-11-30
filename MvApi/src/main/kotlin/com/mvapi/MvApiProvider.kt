@@ -21,6 +21,8 @@ class MvApiProvider : MainAPI() {
         "$api/shows?limit=24&page=" to "Shows"
     )
 
+    private val hexId = Regex("[0-9a-f]{32}")
+
     private fun JSONObject.str(vararg keys: String): String? {
         for (k in keys) {
             val v = optString(k, "")
@@ -59,15 +61,24 @@ class MvApiProvider : MainAPI() {
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
     }
 
-    private fun JSONObject.toResult(forceShow: Boolean = false): SearchResponse? {
+    // mode: "show" (id is a show id), "movie" (id is a movie id), "auto" (id may be a media id)
+    private fun JSONObject.toResult(mode: String): SearchResponse? {
         val showId = str("show_id")
         val id = showId ?: str("id", "_id") ?: return null
         val title = (if (showId != null) str("show_title") else null)
             ?: str("title", "name", "filename") ?: return null
         val poster = img()
         val t = (str("type") ?: "") + " " + (str("category") ?: "")
-        val isShow = forceShow || showId != null || t.contains("show", true) || t.contains("series", true)
-        val url = (if (isShow) "show:" else "movie:") + id
+        val looksShow = t.contains("show", true) || t.contains("series", true)
+
+        val url: String
+        val isShow: Boolean
+        when {
+            showId != null -> { url = "show:$showId"; isShow = true }
+            mode == "show" -> { url = "show:$id"; isShow = true }
+            mode == "movie" -> { url = "movie:$id"; isShow = false }
+            else -> { url = "media:$id"; isShow = looksShow }
+        }
         return if (isShow) newTvSeriesSearchResponse(title, url, TvType.TvSeries) { posterUrl = poster }
         else newMovieSearchResponse(title, url, TvType.Movie) { posterUrl = poster }
     }
@@ -76,47 +87,84 @@ class MvApiProvider : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val body = app.get(request.data + page).text
-        val forceShow = request.data.contains("/shows")
-        val items = parseList(body).mapNotNull { it.toResult(forceShow) }.dedupe()
+        val mode = when {
+            request.data.contains("/shows") -> "show"
+            request.data.contains("/movies") -> "movie"
+            else -> "auto"
+        }
+        val items = parseList(body).mapNotNull { it.toResult(mode) }.dedupe()
         return newHomePageResponse(request.name, items)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         val q = URLEncoder.encode(query, "UTF-8")
         val body = app.get("$api/search?q=$q&limit=40").text
-        return parseList(body).mapNotNull { it.toResult() }.dedupe()
+        return parseList(body).mapNotNull { it.toResult("auto") }.dedupe()
     }
 
-    override suspend fun load(url: String): LoadResponse {
-        val isShow = url.startsWith("show:")
-        val id = url.substringAfter(":")
+    private suspend fun loadMedia(url: String, id: String): LoadResponse {
+        val d = try {
+            JSONObject(app.get("$api/media/$id").text).optJSONObject("data")
+        } catch (e: Exception) {
+            null
+        } ?: JSONObject()
 
-        if (!isShow) {
-            val d = JSONObject(app.get("$api/movies/$id").text).optJSONObject("data") ?: JSONObject()
-            val title = d.str("title", "name") ?: "Movie"
-            val ids = d.mediaIds().ifEmpty { listOf(id) }
-            return newMovieLoadResponse(title, url, TvType.Movie, ids.joinToString(",")) {
-                posterUrl = d.img()
-                plot = d.str("description", "overview", "plot")
-                year = d.str("year")?.toIntOrNull()
-            }
+        val sid = d.str("show_id")
+        if (sid != null && sid != id) {
+            return loadShow("show:$sid", sid)
         }
+        val title = d.str("title", "show_title", "name") ?: "Video"
+        return newMovieLoadResponse(title, url, TvType.Movie, id) {
+            posterUrl = d.img() ?: fixUrl2("/media/thumb/$id")
+            plot = d.str("description", "overview", "plot")
+            year = d.str("year")?.toIntOrNull()
+        }
+    }
 
-        val d = JSONObject(app.get("$api/shows/$id").text).optJSONObject("data") ?: JSONObject()
+    private suspend fun loadShow(url: String, id: String): LoadResponse {
+        val d = try {
+            JSONObject(app.get("$api/shows/$id").text).optJSONObject("data")
+        } catch (e: Exception) {
+            null
+        } ?: JSONObject()
         val title = d.str("title", "name") ?: "Show"
-        val eps = parseList(app.get("$api/shows/$id/episodes?limit=500").text).mapNotNull { e ->
-            val ids = e.mediaIds()
-            if (ids.isEmpty()) return@mapNotNull null
-            newEpisode(ids.joinToString(",")) {
-                name = e.str("episode_title", "title", "name")
-                season = e.str("season")?.toIntOrNull()
-                episode = e.str("episode", "episode_number")?.toIntOrNull()
-                posterUrl = e.img()
-            }
-        }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+        val eps = try {
+            parseList(app.get("$api/shows/$id/episodes?limit=500").text).mapNotNull { e ->
+                val ids = e.mediaIds()
+                if (ids.isEmpty()) return@mapNotNull null
+                newEpisode(ids.joinToString(",")) {
+                    name = e.str("episode_title", "title", "name")
+                    season = e.str("season")?.toIntOrNull()
+                    episode = e.str("episode", "episode_number")?.toIntOrNull()
+                    posterUrl = e.img()
+                }
+            }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (eps.isEmpty()) return loadMedia("media:$id", id)
+
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
             posterUrl = d.img()
             plot = d.str("description", "overview", "plot")
+        }
+    }
+
+    override suspend fun load(url: String): LoadResponse {
+        val id = hexId.find(url)?.value ?: url.substringAfter(":")
+        return when {
+            url.contains("show:") -> loadShow("show:$id", id)
+            url.contains("media:") -> loadMedia("media:$id", id)
+            else -> {
+                val d = JSONObject(app.get("$api/movies/$id").text).optJSONObject("data") ?: JSONObject()
+                val title = d.str("title", "name") ?: "Movie"
+                val ids = d.mediaIds().ifEmpty { listOf(id) }
+                newMovieLoadResponse(title, "movie:$id", TvType.Movie, ids.joinToString(",")) {
+                    posterUrl = d.img()
+                    plot = d.str("description", "overview", "plot")
+                    year = d.str("year")?.toIntOrNull()
+                }
+            }
         }
     }
 
@@ -131,11 +179,10 @@ class MvApiProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        val ids = data.split(",").filter { it.isNotBlank() }
+        val ids = hexId.findAll(data).map { it.value }.distinct().toList()
         ids.forEachIndexed { i, mid ->
             val q = try {
-                val d = JSONObject(app.get("$api/media/$mid").text).optJSONObject("data")
-                d?.str("quality")
+                JSONObject(app.get("$api/media/$mid").text).optJSONObject("data")?.str("quality")
             } catch (e: Exception) {
                 null
             }
