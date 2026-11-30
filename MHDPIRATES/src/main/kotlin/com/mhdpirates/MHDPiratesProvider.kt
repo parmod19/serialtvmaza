@@ -15,9 +15,7 @@ class MHDPiratesProvider : MainAPI() {
     private val api = "$mainUrl/api/v1"
 
     override val mainPage = mainPageOf(
-        "$api/recent?limit=24&page=" to "Recent",
-        "$api/movies?sort=recent&limit=24&page=" to "Movies",
-        "$api/shows?sort=recent&limit=24&page=" to "Shows"
+        "$api/home" to "Home"
     )
 
     private val hexId = Regex("[0-9a-f]{32}")
@@ -84,38 +82,70 @@ class MHDPiratesProvider : MainAPI() {
 
     private fun List<SearchResponse>.dedupe(): List<SearchResponse> = distinctBy { it.url }
 
-    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val mode = when {
-            request.data.contains("/shows") -> "show"
-            request.data.contains("/movies") -> "movie"
-            else -> "auto"
-        }
+    private fun JSONObject.created(): String = optString("created_at", "")
 
-        // Server ignores sort=recent for shows/movies (returns alphabetical pages),
-        // so load all pages on the first request and sort everything by created_at.
-        if (request.data.contains("/shows") || request.data.contains("/movies")) {
-            if (page > 1) return newHomePageResponse(request.name, emptyList())
-            val first = app.get(request.data + 1).text
-            val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1)
-                .coerceIn(1, 50)
-            val all = ArrayList<JSONObject>()
-            all.addAll(parseList(first))
-            for (p in 2..pages) {
-                all.addAll(parseList(app.get(request.data + p).text))
-            }
-            val items = all
-                .sortedByDescending { it.optString("created_at", "") }
-                .mapNotNull { it.toResult(mode) }
-                .dedupe()
-            return newHomePageResponse(request.name, items)
-        }
+    private suspend fun rowAllPages(url: String, mode: String): List<SearchResponse> {
+        val first = app.get(url + "1").text
+        val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1).coerceIn(1, 50)
+        val all = ArrayList<JSONObject>()
+        all.addAll(parseList(first))
+        for (p in 2..pages) all.addAll(parseList(app.get(url + p).text))
+        return all.sortedByDescending { it.created() }.mapNotNull { it.toResult(mode) }.dedupe()
+    }
 
-        val body = app.get(request.data + page).text
-        val items = parseList(body)
-            .sortedByDescending { it.optString("created_at", "") }
+    private suspend fun rowFirstPage(url: String, mode: String): List<SearchResponse> =
+        parseList(app.get(url).text)
+            .sortedByDescending { it.created() }
             .mapNotNull { it.toResult(mode) }
             .dedupe()
-        return newHomePageResponse(request.name, items)
+
+    private suspend fun safeRow(block: suspend () -> List<SearchResponse>): List<SearchResponse> =
+        try { block() } catch (e: Exception) { emptyList() }
+
+    // Reads a list of names from an endpoint. Accepts ["a","b"], {"data":["a"]}
+    // or {"data":[{"name":"a"}]} style responses.
+    private suspend fun fetchNames(path: String): List<String> = try {
+        val text = app.get("$api/$path").text.trim()
+        val arr = if (text.startsWith("[")) org.json.JSONArray(text)
+        else JSONObject(text).optJSONArray("data") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            when (val v = arr.opt(i)) {
+                is String -> v
+                is JSONObject -> v.str("name", "value", "slug", "title", "label")
+                else -> null
+            }
+        }.filter { it.isNotBlank() }.distinct()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        if (page > 1) return newHomePageResponse(emptyList(), false)
+
+        val lists = ArrayList<HomePageList>()
+        fun add(name: String, items: List<SearchResponse>) {
+            if (items.isNotEmpty()) lists.add(HomePageList(name, items))
+        }
+
+        // Fixed rows
+        add("Recent", safeRow { rowFirstPage("$api/recent?limit=24&page=1", "auto") })
+        add("Movies", safeRow { rowAllPages("$api/movies?sort=recent&limit=24&page=", "movie") })
+        add("Shows", safeRow { rowAllPages("$api/shows?sort=recent&limit=24&page=", "show") })
+
+        // Dynamic rows (new OTT / language / category from server appear automatically)
+        for (name in fetchNames("ott").take(15)) {
+            add("OTT: $name", safeRow { rowFirstPage("$api/search/ott?q=${enc(name)}&limit=24", "auto") })
+        }
+        for (name in fetchNames("languages").take(15)) {
+            add("Language: $name", safeRow { rowFirstPage("$api/search/language?q=${enc(name)}&limit=24", "auto") })
+        }
+        for (name in fetchNames("categories").take(15)) {
+            add(name, safeRow { rowFirstPage("$api/browse?category=${enc(name)}&limit=24", "auto") })
+        }
+
+        return newHomePageResponse(lists, false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
