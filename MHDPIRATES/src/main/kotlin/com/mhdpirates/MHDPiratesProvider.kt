@@ -58,12 +58,21 @@ class MHDPiratesProvider : MainAPI() {
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
     }
 
+    // " S20E85" for shows, " E85" if no season; empty for movies
+    private fun JSONObject.episodeTag(): String {
+        val ep = optInt("episode", 0)
+        if (ep <= 0) return ""
+        val se = optInt("season", 0)
+        return if (se > 0) " S${se}E${ep}" else " E$ep"
+    }
+
     // mode: "show" (id is a show id), "movie" (id is a movie id), "auto" (id may be a media id)
     private fun JSONObject.toResult(mode: String): SearchResponse? {
         val showId = str("show_id")
         val id = showId ?: str("id", "_id") ?: return null
-        val title = (if (showId != null) str("show_title") else null)
+        val baseTitle = (if (showId != null) str("show_title") else null)
             ?: str("title", "name", "filename") ?: return null
+        val title = baseTitle + episodeTag()
         val poster = img()
         val t = (str("type") ?: "") + " " + (str("category") ?: "")
         val looksShow = t.contains("show", true) || t.contains("series", true)
