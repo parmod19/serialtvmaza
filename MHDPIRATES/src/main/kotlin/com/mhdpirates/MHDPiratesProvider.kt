@@ -93,9 +93,9 @@ class MHDPiratesProvider : MainAPI() {
 
     private fun JSONObject.created(): String = optString("created_at", "")
 
-    private suspend fun rowAllPages(url: String, mode: String): List<SearchResponse> {
+    private suspend fun rowAllPages(url: String, mode: String, maxPages: Int = 200): List<SearchResponse> {
         val first = app.get(url + "1").text
-        val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1).coerceIn(1, 50)
+        val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1).coerceIn(1, maxPages)
         val all = ArrayList<JSONObject>()
         all.addAll(parseList(first))
         for (p in 2..pages) all.addAll(parseList(app.get(url + p).text))
@@ -139,19 +139,29 @@ class MHDPiratesProvider : MainAPI() {
         }
 
         // Fixed rows
-        add("Recent", safeRow { rowFirstPage("$api/recent?limit=24&page=1", "auto") })
-        add("Movies", safeRow { rowAllPages("$api/movies?sort=recent&limit=24&page=", "movie") })
-        add("Shows", safeRow { rowAllPages("$api/shows?sort=recent&limit=24&page=", "show") })
+        add("Recent", safeRow { rowFirstPage("$api/recent?page=1", "auto") })
+        add("Movies", safeRow { rowAllPages("$api/movies?sort=recent&page=", "movie") })
+        add("Shows", safeRow { rowAllPages("$api/shows?sort=recent&page=", "show") })
 
         // Dynamic rows (new OTT / language / category from server appear automatically)
         for (name in fetchNames("ott").take(15)) {
-            add("OTT: $name", safeRow { rowFirstPage("$api/search/ott?q=${enc(name)}&limit=24", "auto") })
+            add("OTT: $name", safeRow { rowAllPages("$api/search/ott?q=${enc(name)}&page=", "auto") })
         }
         for (name in fetchNames("languages").take(15)) {
-            add("Language: $name", safeRow { rowFirstPage("$api/search/language?q=${enc(name)}&limit=24", "auto") })
+            add("Language: $name", safeRow { rowAllPages("$api/search/language?q=${enc(name)}&page=", "auto") })
         }
-        for (name in fetchNames("categories").take(15)) {
-            add(name, safeRow { rowFirstPage("$api/browse?category=${enc(name)}&limit=24", "auto") })
+        // Skip categories that just repeat the fixed rows (show / TV Show / movie / etc.)
+        // and merge duplicates like "show" and "TV Show" into one row.
+        val covered = setOf(
+            "show", "shows", "tv show", "tv shows", "series", "tv series",
+            "movie", "movies", "film", "films", "recent"
+        )
+        val seen = HashSet<String>()
+        for (name in fetchNames("categories")) {
+            val key = name.trim().lowercase()
+            if (key in covered || !seen.add(key)) continue
+            if (seen.size > 15) break
+            add(name, safeRow { rowAllPages("$api/browse?category=${enc(name)}&page=", "auto") })
         }
 
         return newHomePageResponse(lists, false)
@@ -194,7 +204,7 @@ class MHDPiratesProvider : MainAPI() {
             var page = 1
             var pages = 1
             while (page <= pages && page <= 40) {
-                val body = app.get("$api/shows/$id/episodes?limit=24&page=$page").text
+                val body = app.get("$api/shows/$id/episodes?&page=$page").text
                 val pg = JSONObject(body).optJSONObject("pagination")
                 pages = pg?.optInt("pages", 1) ?: 1
                 parseList(body).forEach { e ->
