@@ -121,14 +121,17 @@ class MHDPiratesProvider : MainAPI() {
         }.dedupe()
     }
 
-    private suspend fun rowAllPages(url: String, mode: String, maxPages: Int = 200): List<SearchResponse> {
+    private suspend fun fetchAllJson(url: String, maxPages: Int = 200): ArrayList<JSONObject> {
         val first = app.get(url + "1").text
         val pages = (JSONObject(first).optJSONObject("pagination")?.optInt("pages", 1) ?: 1).coerceIn(1, maxPages)
         val all = ArrayList<JSONObject>()
         all.addAll(parseList(first))
         for (p in 2..pages) all.addAll(parseList(app.get(url + p).text))
-        return groupCards(all.sortedByDescending { it.created() }, mode)
+        return all
     }
+
+    private suspend fun rowAllPages(url: String, mode: String, maxPages: Int = 200): List<SearchResponse> =
+        groupCards(fetchAllJson(url, maxPages).sortedByDescending { it.created() }, mode)
 
     private suspend fun rowFirstPage(url: String, mode: String): List<SearchResponse> =
         groupCards(parseList(app.get(url).text).sortedByDescending { it.created() }, mode)
@@ -163,15 +166,23 @@ class MHDPiratesProvider : MainAPI() {
             if (items.isNotEmpty()) lists.add(HomePageList(name, items, isHorizontalImages = true))
         }
 
-        // Fixed rows
-        add("Recent", safeRow { rowFirstPage("$api/recent?page=1", "auto") })
-        add("Movies", safeRow { rowAllPages("$api/movies?sort=recent&page=", "movie") })
-        add("Shows", safeRow { rowAllPages("$api/shows?sort=recent&page=", "show") })
+        // Fixed rows (fetched once, also used to build OTT rows)
+        val recentRows = try { parseList(app.get("$api/recent?page=1").text) } catch (e: Exception) { emptyList() }
+        val movieRows = try { fetchAllJson("$api/movies?sort=recent&page=") } catch (e: Exception) { emptyList() }
+        val showRows = try { fetchAllJson("$api/shows?sort=recent&page=") } catch (e: Exception) { emptyList() }
+        add("Recent", groupCards(recentRows.sortedByDescending { it.created() }, "auto"))
+        add("Movies", groupCards(movieRows.sortedByDescending { it.created() }, "movie"))
+        add("Shows", groupCards(showRows.sortedByDescending { it.created() }, "show"))
 
-        // Dynamic rows (new OTT / language / category from server appear automatically)
-        for (name in fetchNames("ott").take(15)) {
-            add("OTT: $name", safeRow { rowAllPages("$api/search/ott?q=${enc(name)}&page=", "auto") })
+        // OTT rows: one per distinct ott_platform value found in the items
+        val allRows = recentRows + movieRows + showRows
+        val platforms = allRows.mapNotNull { it.str("ott_platform") }.distinct().take(15)
+        for (name in platforms) {
+            val rows = allRows.filter { it.str("ott_platform") == name }.sortedByDescending { it.created() }
+            add("OTT: $name", groupCards(rows, "auto"))
         }
+
+        // Dynamic rows (languages / categories from server)
         for (name in fetchNames("languages").take(15)) {
             add("Language: $name", safeRow { rowAllPages("$api/search/language?q=${enc(name)}&page=", "auto") })
         }
