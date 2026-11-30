@@ -16,7 +16,7 @@ class MHDPiratesProvider : MainAPI() {
 
     override val mainPage = mainPageOf(
         "$api/recent?limit=24&page=" to "Recent",
-        "$api/movies?limit=24&page=" to "Movies",
+        "$api/movies?sort=recent&limit=24&page=" to "Movies",
         "$api/shows?sort=recent&limit=24&page=" to "Shows"
     )
 
