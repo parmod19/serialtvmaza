@@ -17,7 +17,7 @@ class MHDPiratesProvider : MainAPI() {
     override val mainPage = mainPageOf(
         "$api/recent?limit=24&page=" to "Recent",
         "$api/movies?limit=24&page=" to "Movies",
-        "$api/shows?limit=24&page=" to "Shows"
+        "$api/shows?sort=recent&limit=24&page=" to "Shows"
     )
 
     private val hexId = Regex("[0-9a-f]{32}")
@@ -91,7 +91,10 @@ class MHDPiratesProvider : MainAPI() {
             request.data.contains("/movies") -> "movie"
             else -> "auto"
         }
-        val items = parseList(body).mapNotNull { it.toResult(mode) }.dedupe()
+        val items = parseList(body)
+            .sortedByDescending { it.optString("created_at", "") }
+            .mapNotNull { it.toResult(mode) }
+            .dedupe()
         return newHomePageResponse(request.name, items)
     }
 
