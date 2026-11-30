@@ -135,7 +135,7 @@ class MHDPiratesProvider : MainAPI() {
 
         val lists = ArrayList<HomePageList>()
         fun add(name: String, items: List<SearchResponse>) {
-            if (items.isNotEmpty()) lists.add(HomePageList(name, items))
+            if (items.isNotEmpty()) lists.add(HomePageList(name, items, isHorizontalImages = true))
         }
 
         // Fixed rows
