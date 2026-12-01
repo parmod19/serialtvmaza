@@ -161,23 +161,39 @@ class MegaPlays : MainAPI() {
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
-        if (page > 1) {
+        if (request.name == "Latest Episodes") {
+            if (page > 1) {
+                val offset = 20 + (page - 2) * 20
+                val response = app.get(
+                    "$mainUrl/load_more.php?offset=$offset&q="
+                ).text
+                val data = JSONObject(response)
+                val episodes = parseEpisodes(data.optString("html", ""))
+
+                return newHomePageResponse(
+                    request.name,
+                    episodes,
+                    hasNext = data.optBoolean("hasMore", false)
+                )
+            }
+
+            val doc = app.get("$mainUrl/").document
+            val episodes = parseEpisodes(doc.outerHtml())
+
             return newHomePageResponse(
                 request.name,
-                emptyList(),
-                hasNext = false
+                episodes,
+                hasNext = doc.selectFirst("#loadMoreBtn") != null
             )
         }
 
-        val baseUrl = request.data.trimEnd('/')
-        val url = "$baseUrl/"
-        val doc = app.get(url).document
-
-        val episodes = if (baseUrl.contains("/channel/")) {
-            parseChannelShows(doc, baseUrl)
-        } else {
-            parseEpisodes(doc.outerHtml())
+        if (page > 1) {
+            return newHomePageResponse(request.name, emptyList(), hasNext = false)
         }
+
+        val baseUrl = request.data.trimEnd('/')
+        val doc = app.get("$baseUrl/").document
+        val episodes = parseChannelShows(doc, baseUrl)
 
         return newHomePageResponse(
             request.name,
