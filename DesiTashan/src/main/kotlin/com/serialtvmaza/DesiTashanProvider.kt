@@ -3,8 +3,10 @@ package com.serialtvmaza
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
+import com.lagradost.cloudstream3.network.WebViewResolver
 import org.jsoup.nodes.Element
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 
 class DesiTashanProvider : MainAPI() {
@@ -53,7 +55,7 @@ class DesiTashanProvider : MainAPI() {
         val items = doc.select("article.card")
             .mapNotNull { it.toCard()?.toSearch() }
             .distinctBy { it.url }
-        return newHomePageResponse(HomePageList(request.name, items, true), items.isNotEmpty())
+        return newHomePageResponse(request.name, items, items.isNotEmpty())
     }
 
     // ---------------- Search ----------------
@@ -193,7 +195,6 @@ class DesiTashanProvider : MainAPI() {
         val tokens = fetchTokens(pageUrl)
         if (tokens.isEmpty()) return false
 
-        // target diya ho to sirf wahi part, nahi to saare parts alag-alag
         val selected: List<Pair<Int, Pair<String, String>>> = if (target != null) {
             listOfNotNull(tokens.getOrNull(target - 1)?.let { target to it })
         } else {
@@ -227,20 +228,52 @@ class DesiTashanProvider : MainAPI() {
         return found
     }
 
-    // Episode page se getlink ke tokens (v, part2, part3...) nikalta hai
+    // Episode page se getlink ke tokens nikalta hai. Pehle seedha fetch try karta hai
+    // (gate na ho to); agar gate mil jaaye, to WebView se verification hone deta hai.
     private suspend fun fetchTokens(pageUrl: String): List<Pair<String, String>> {
         var html = ""
         for (i in 1..3) {
             html = app.get(pageUrl, referer = "$mainUrl/").text
-            if (html.contains("getlink.php")) break
-            Thread.sleep(1500)
+            if (html.contains("getlink.php")) return parseTokens(html)
+            if (!html.contains("stream-access-gate")) Thread.sleep(1500) else break
         }
 
-        // getlink ka host badal sakta hai, isliye koi bhi host chalega
+        if (!html.contains("stream-access-gate")) return emptyList()
+
+        // Verification-wali JS: jab tak #episode-player mein getlink.php na aa jaaye, wait karo,
+        // phir WebView ko ek signal-URL par bhejo taaki WebViewResolver use pakad sake.
+        val waitScript = """
+            (function poll() {
+                var el = document.getElementById('episode-player');
+                if (el && el.innerHTML.indexOf('getlink.php') !== -1) {
+                    location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(el.innerHTML);
+                } else {
+                    setTimeout(poll, 500);
+                }
+            })();
+        """.trimIndent()
+
+        return try {
+            val resolver = WebViewResolver(
+                interceptUrl = Regex("cs-done\\.invalid"),
+                additionalUrls = listOf(),
+                script = waitScript,
+                timeout = 25_000L
+            )
+            val resolved = app.get(pageUrl, referer = "$mainUrl/", interceptor = resolver)
+            val signalUrl = resolved.url
+            val encoded = Regex("[?&]data=([^&]+)").find(signalUrl)?.groupValues?.get(1) ?: return emptyList()
+            val innerHtml = URLDecoder.decode(encoded, "UTF-8")
+            parseTokens(innerHtml)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseTokens(html: String): List<Pair<String, String>> {
         val links = Regex("https?://[^\"'\\s<>]*getlink\\.php\\?[^\"'\\s<>]*")
-            .findAll(html).map { it.value.replace("&amp;", "&") }.toList()
-        val link = links.firstOrNull { it.contains("type=jwplayer") }
-            ?: links.firstOrNull()
+            .findAll(html.replace("&amp;", "&")).map { it.value }.toList()
+        val link = links.firstOrNull { it.contains("type=jwplayer") } ?: links.firstOrNull()
             ?: return emptyList()
 
         return Regex("[?&](v|part\\d+)=([^&\\s\"']+)")
