@@ -14,22 +14,22 @@ class MegaPlays : MainAPI() {
     override val supportedTypes = setOf(TvType.TvSeries)
 
     override val mainPage = listOf(
-        com.lagradost.cloudstream3.mainPage(mainUrl, "Latest Episodes"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/and-tv/", "And TV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/colors-tv/", "Colors TV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/dangal-tv/", "Dangal TV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/jiohotstar/", "JioHotstar"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/mtv/", "MTV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sab-tv/", "SAB TV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sayonee/", "Sayonee"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sony-tv/", "Sony TV"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-bharat/", "Star Bharat"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-jalsha/", "Star Jalsha"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-maa/", "Star Maa"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-plus/", "Star Plus"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sun-neo/", "Sun Neo"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/vijay-television/", "Vijay Television"),
-        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/zee-tv/", "Zee TV")
+        com.lagradost.cloudstream3.mainPage(mainUrl, "Latest Episodes", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/and-tv/", "And TV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/colors-tv/", "Colors TV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/dangal-tv/", "Dangal TV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/jiohotstar/", "JioHotstar", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/mtv/", "MTV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sab-tv/", "SAB TV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sayonee/", "Sayonee", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sony-tv/", "Sony TV", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-bharat/", "Star Bharat", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-jalsha/", "Star Jalsha", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-maa/", "Star Maa", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/star-plus/", "Star Plus", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/sun-neo/", "Sun Neo", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/vijay-television/", "Vijay Television", horizontalImages = true),
+        com.lagradost.cloudstream3.mainPage("$mainUrl/channel/zee-tv/", "Zee TV", horizontalImages = true)
     )
 
     private fun absolute(url: String): String {
@@ -163,8 +163,7 @@ class MegaPlays : MainAPI() {
     ): HomePageResponse {
         if (request.name == "Latest Episodes") {
             if (page > 1) {
-                return newHomePageResponse(
-                    request.name,
+                return newHomePageResponse(request,
                     emptyList(),
                     hasNext = false
                 )
@@ -202,16 +201,14 @@ class MegaPlays : MainAPI() {
                 requests++
             }
 
-            return newHomePageResponse(
-                request.name,
+            return newHomePageResponse(request,
                 allShows.values.toList(),
                 hasNext = false
             )
         }
 
         if (page > 1) {
-            return newHomePageResponse(
-                request.name,
+            return newHomePageResponse(request,
                 emptyList(),
                 hasNext = false
             )
@@ -221,8 +218,7 @@ class MegaPlays : MainAPI() {
         val doc = app.get("$baseUrl/").document
         val episodes = parseChannelShows(doc, baseUrl)
 
-        return newHomePageResponse(
-            request.name,
+        return newHomePageResponse(request,
             episodes,
             hasNext = false
         )
