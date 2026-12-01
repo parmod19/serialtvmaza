@@ -1,9 +1,9 @@
-
 package com.serialtvmaza.megaplays
 
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import org.jsoup.Jsoup
+import org.json.JSONObject
 import java.net.URLEncoder
 
 class MegaPlays : MainAPI() {
@@ -43,6 +43,7 @@ class MegaPlays : MainAPI() {
         val doc = Jsoup.parse(html, mainUrl)
         val results = linkedMapOf<String, SearchResponse>()
 
+        // Homepage par sirf latest show posters
         val posters = doc.select("a.poster-link")
         val candidates = if (posters.isNotEmpty()) {
             posters
@@ -63,11 +64,11 @@ class MegaPlays : MainAPI() {
                         .trim()
                 }
 
-            if (title.isBlank() || !href.startsWith(mainUrl)) {
+            if (title.isBlank() || !href.startsWith("$mainUrl/")) {
                 return@forEach
             }
 
-            if (href == mainUrl || href.contains("/channel/")) {
+            if (href.contains("/channel/")) {
                 return@forEach
             }
 
@@ -94,24 +95,139 @@ class MegaPlays : MainAPI() {
         return results.values.toList()
     }
 
+    private fun addEpisode(
+        results: LinkedHashMap<String, SearchResponse>,
+        hrefValue: String,
+        title: String,
+        poster: String?
+    ) {
+        if (hrefValue.isBlank() || title.isBlank()) return
+
+        val href = absolute(hrefValue)
+
+        if (!href.startsWith("$mainUrl/")) return
+        if (href.contains("/channel/")) return
+
+        results.putIfAbsent(
+            href,
+            newTvSeriesSearchResponse(title, href) {
+                posterUrl = poster
+            }
+        )
+    }
+
+    private suspend fun parseChannelEpisodes(
+        doc: org.jsoup.nodes.Document
+    ): List<SearchResponse> {
+        val results = linkedMapOf<String, SearchResponse>()
+
+        for (card in doc.select(".show-card")) {
+            val posterLink = card.selectFirst("a.poster-link")
+
+            val posterTitle = posterLink
+                ?.selectFirst(".poster-title")
+                ?.text()
+                ?.trim()
+                .orEmpty()
+
+            val posterStyle = posterLink
+                ?.selectFirst(".poster")
+                ?.attr("style")
+                .orEmpty()
+
+            val imagePath = Regex("""url\(['"]?(.*?)['"]?\)""", RegexOption.IGNORE_CASE)
+                .find(posterStyle)
+                ?.groupValues
+                ?.getOrNull(1)
+                .orEmpty()
+
+            val poster = if (imagePath.isNotBlank()) {
+                absolute(imagePath)
+            } else {
+                posterLink?.selectFirst("img")?.absUrl("src")
+            }
+
+            if (posterLink != null) {
+                addEpisode(
+                    results,
+                    posterLink.attr("href"),
+                    posterTitle.ifBlank { posterLink.attr("data-title") },
+                    poster
+                )
+            }
+
+            val episodeList = card.selectFirst(".episode-list") ?: continue
+
+            episodeList.select("a.ep-link").forEach { link ->
+                val title = link.ownText().trim().ifBlank { link.text().trim() }
+                addEpisode(results, link.attr("href"), title, poster)
+            }
+
+            val seriesId = episodeList.attr("data-series-id").toIntOrNull() ?: continue
+            val offset = episodeList.attr("data-offset").toIntOrNull() ?: 5
+
+            val apiUrl = "$mainUrl/series-episodes.php?series_id=$seriesId&offset=$offset"
+
+            val response = try {
+                app.get(
+                    apiUrl,
+                    headers = mapOf(
+                        "Referer" to "$mainUrl/",
+                        "User-Agent" to "Mozilla/5.0"
+                    )
+                ).text
+            } catch (e: Exception) {
+                continue
+            }
+
+            val json = try {
+                JSONObject(response)
+            } catch (e: Exception) {
+                continue
+            }
+
+            val episodes = json.optJSONArray("episodes") ?: continue
+
+            for (i in 0 until episodes.length()) {
+                val item = episodes.optJSONObject(i) ?: continue
+                addEpisode(
+                    results,
+                    item.optString("href"),
+                    item.optString("label"),
+                    poster
+                )
+            }
+        }
+
+        return results.values.toList()
+    }
+
     override suspend fun getMainPage(
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
-        val baseUrl = request.data.trimEnd('/')
-        val url = if (page <= 1) {
-            "$baseUrl/"
-        } else {
-            "$baseUrl/page/$page/"
+        if (page > 1) {
+            return newHomePageResponse(
+                request.name,
+                emptyList(),
+                hasNext = false
+            )
         }
 
+        val baseUrl = request.data.trimEnd('/')
+        val url = "$baseUrl/"
         val doc = app.get(url).document
-        val episodes = parseEpisodes(doc.outerHtml())
+
+        val episodes = if (baseUrl.contains("/channel/")) {
+            parseChannelEpisodes(doc)
+        } else {
+            parseEpisodes(doc.outerHtml())
+        }
 
         return newHomePageResponse(
             request.name,
             episodes,
-            hasNext = episodes.isNotEmpty()
+            hasNext = false
         )
     }
 
@@ -190,8 +306,9 @@ class MegaPlays : MainAPI() {
         return try {
             val html = app.get(data).text
 
-            val rt = Regex("""var\s+RT\s*=\s*["']([^"']+)["']""")
-                .find(html)?.groupValues?.get(1)
+            val rt = Regex(
+                """var\s+RT\s*=\s*["']([^"']+)["']"""
+            ).find(html)?.groupValues?.get(1)
                 ?: return false
 
             val encodedRt = URLEncoder.encode(rt, "UTF-8")
