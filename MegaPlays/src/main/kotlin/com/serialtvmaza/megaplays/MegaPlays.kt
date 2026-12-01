@@ -5,6 +5,7 @@ import com.lagradost.cloudstream3.utils.*
 import org.jsoup.Jsoup
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.net.URLDecoder
 
 class MegaPlays : MainAPI() {
     override var mainUrl = "https://hindi.megaplays.se"
@@ -116,86 +117,40 @@ class MegaPlays : MainAPI() {
         )
     }
 
-    private suspend fun parseChannelEpisodes(
-        doc: org.jsoup.nodes.Document
+    private fun parseChannelShows(
+        doc: org.jsoup.nodes.Document,
+        channelUrl: String
     ): List<SearchResponse> {
         val results = linkedMapOf<String, SearchResponse>()
 
         for (card in doc.select(".show-card")) {
-            val posterLink = card.selectFirst("a.poster-link")
+            val episodeList = card.selectFirst(".episode-list") ?: continue
+            val seriesId = episodeList.attr("data-series-id").toIntOrNull() ?: continue
+            val posterLink = card.selectFirst("a.poster-link") ?: continue
 
-            val posterTitle = posterLink
-                ?.selectFirst(".poster-title")
-                ?.text()
-                ?.trim()
+            val title = posterLink.selectFirst(".poster-title")
+                ?.text()?.trim()
                 .orEmpty()
+                .ifBlank { posterLink.attr("data-title") }
 
-            val posterStyle = posterLink
-                ?.selectFirst(".poster")
-                ?.attr("style")
-                .orEmpty()
+            if (title.isBlank()) continue
+
+            val posterStyle = posterLink.selectFirst(".poster")
+                ?.attr("style").orEmpty()
 
             val imagePath = Regex("""url\(['"]?(.*?)['"]?\)""", RegexOption.IGNORE_CASE)
-                .find(posterStyle)
-                ?.groupValues
-                ?.getOrNull(1)
-                .orEmpty()
+                .find(posterStyle)?.groupValues?.getOrNull(1).orEmpty()
 
             val poster = if (imagePath.isNotBlank()) {
                 absolute(imagePath)
             } else {
-                posterLink?.selectFirst("img")?.absUrl("src")
+                posterLink.selectFirst("img")?.absUrl("src")
             }
 
-            if (posterLink != null) {
-                addEpisode(
-                    results,
-                    posterLink.attr("href"),
-                    posterTitle.ifBlank { posterLink.attr("data-title") },
-                    poster
-                )
-            }
+            val showUrl = "$mainUrl/__megaplays_series__/$seriesId?channel=${URLEncoder.encode(channelUrl, "UTF-8")}"
 
-            val episodeList = card.selectFirst(".episode-list") ?: continue
-
-            episodeList.select("a.ep-link").forEach { link ->
-                val title = link.ownText().trim().ifBlank { link.text().trim() }
-                addEpisode(results, link.attr("href"), title, poster)
-            }
-
-            val seriesId = episodeList.attr("data-series-id").toIntOrNull() ?: continue
-            val offset = episodeList.attr("data-offset").toIntOrNull() ?: 5
-
-            val apiUrl = "$mainUrl/series-episodes.php?series_id=$seriesId&offset=$offset"
-
-            val response = try {
-                app.get(
-                    apiUrl,
-                    headers = mapOf(
-                        "Referer" to "$mainUrl/",
-                        "User-Agent" to "Mozilla/5.0"
-                    )
-                ).text
-            } catch (e: Exception) {
-                continue
-            }
-
-            val json = try {
-                JSONObject(response)
-            } catch (e: Exception) {
-                continue
-            }
-
-            val episodes = json.optJSONArray("episodes") ?: continue
-
-            for (i in 0 until episodes.length()) {
-                val item = episodes.optJSONObject(i) ?: continue
-                addEpisode(
-                    results,
-                    item.optString("href"),
-                    item.optString("label"),
-                    poster
-                )
+            results[showUrl] = newTvSeriesSearchResponse(title, showUrl) {
+                posterUrl = poster
             }
         }
 
@@ -219,7 +174,7 @@ class MegaPlays : MainAPI() {
         val doc = app.get(url).document
 
         val episodes = if (baseUrl.contains("/channel/")) {
-            parseChannelEpisodes(doc)
+            parseChannelShows(doc, baseUrl)
         } else {
             parseEpisodes(doc.outerHtml())
         }
@@ -237,17 +192,131 @@ class MegaPlays : MainAPI() {
         return parseEpisodes(doc.outerHtml())
     }
 
+    private suspend fun loadSeries(url: String): LoadResponse {
+        val seriesId = Regex("""/__megaplays_series__/(\d+)""")
+            .find(url)?.groupValues?.get(1)
+            ?: throw Exception("Invalid show ID")
+
+        val encodedChannel = Regex("""[?&]channel=([^&]+)""")
+            .find(url)?.groupValues?.get(1)
+            ?: throw Exception("Channel URL missing")
+
+        val channelUrl = URLDecoder.decode(encodedChannel, "UTF-8")
+        val doc = app.get(channelUrl).document
+
+        val episodeList = doc.selectFirst(
+            ".episode-list[data-series-id='$seriesId']"
+        ) ?: throw Exception("Show not found")
+
+        val card = episodeList.parents()
+            .firstOrNull { it.hasClass("show-card") }
+            ?: throw Exception("Show card not found")
+
+        val posterLink = card.selectFirst("a.poster-link")
+        val title = posterLink?.selectFirst(".poster-title")
+            ?.text()?.trim()
+            .orEmpty()
+            .ifBlank { posterLink?.attr("data-title").orEmpty() }
+
+        val posterStyle = posterLink?.selectFirst(".poster")
+            ?.attr("style").orEmpty()
+
+        val imagePath = Regex("""url\(['"]?(.*?)['"]?\)""", RegexOption.IGNORE_CASE)
+            .find(posterStyle)?.groupValues?.getOrNull(1).orEmpty()
+
+        val poster = if (imagePath.isNotBlank()) {
+            absolute(imagePath)
+        } else {
+            posterLink?.selectFirst("img")?.absUrl("src")
+        }
+
+        val episodes = linkedMapOf<String, Episode>()
+
+        fun addShowEpisode(hrefValue: String, label: String) {
+            if (hrefValue.isBlank() || label.isBlank()) return
+
+            val episodeUrl = absolute(hrefValue)
+            if (!episodeUrl.startsWith("$mainUrl/")) return
+
+            episodes.putIfAbsent(
+                episodeUrl,
+                newEpisode(episodeUrl) {
+                    name = label
+                    season = 1
+                    episode = episodes.size + 1
+                }
+            )
+        }
+
+        episodeList.select("a.ep-link").forEach { link ->
+            val label = link.ownText().trim().ifBlank { link.text().trim() }
+            addShowEpisode(link.attr("href"), label)
+        }
+
+        var offset = episodeList.attr("data-offset").toIntOrNull() ?: 5
+        var hasMore = true
+        var requests = 0
+
+        while (hasMore && requests < 100) {
+            requests++
+
+            val apiUrl = "$mainUrl/series-episodes.php?series_id=$seriesId&offset=$offset"
+
+            val response = try {
+                app.get(
+                    apiUrl,
+                    headers = mapOf(
+                        "Referer" to channelUrl,
+                        "User-Agent" to "Mozilla/5.0"
+                    )
+                ).text
+            } catch (e: Exception) {
+                break
+            }
+
+            val json = try {
+                JSONObject(response)
+            } catch (e: Exception) {
+                break
+            }
+
+            val items = json.optJSONArray("episodes") ?: break
+            if (items.length() == 0) break
+
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                addShowEpisode(
+                    item.optString("href"),
+                    item.optString("label")
+                )
+            }
+
+            offset += items.length()
+            hasMore = json.optBoolean("hasMore", false)
+        }
+
+        return newTvSeriesLoadResponse(
+            title.ifBlank { "MegaPlays Show" },
+            url,
+            TvType.TvSeries,
+            episodes.values.toList()
+        ) {
+            posterUrl = poster
+        }
+    }
+
     override suspend fun load(url: String): LoadResponse {
+        if (url.contains("/__megaplays_series__/")) {
+            return loadSeries(url)
+        }
+
         val doc = app.get(url).document
 
         val title = doc.selectFirst("h1")?.text()
             ?: doc.title()
 
-        val poster = doc.selectFirst(
-            "article img, .post img"
-        )?.let {
-            it.attr("abs:src")
-        }
+        val poster = doc.selectFirst("article img, .post img")
+            ?.let { it.attr("abs:src") }
 
         val description = doc.selectFirst(
             ".entry-content, .post-content, article"
