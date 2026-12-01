@@ -163,32 +163,58 @@ class MegaPlays : MainAPI() {
     ): HomePageResponse {
         if (request.name == "Latest Episodes") {
             if (page > 1) {
-                val offset = 20 + (page - 2) * 20
-                val response = app.get(
-                    "$mainUrl/load_more.php?offset=$offset&q="
-                ).text
-                val data = JSONObject(response)
-                val episodes = parseEpisodes(data.optString("html", ""))
-
                 return newHomePageResponse(
                     request.name,
-                    episodes,
-                    hasNext = data.optBoolean("hasMore", false)
+                    emptyList(),
+                    hasNext = false
                 )
             }
 
+            val allShows = linkedMapOf<String, SearchResponse>()
             val doc = app.get("$mainUrl/").document
-            val episodes = parseEpisodes(doc.outerHtml())
+            val firstPage = parseEpisodes(doc.outerHtml())
+
+            firstPage.forEach { show ->
+                allShows.putIfAbsent(show.url, show)
+            }
+
+            var offset = firstPage.size
+            var hasMore = doc.selectFirst("#loadMoreBtn") != null
+            var requests = 0
+
+            while (hasMore && requests < 50) {
+                val response = app.get(
+                    "$mainUrl/load_more.php?offset=$offset&q="
+                ).text
+
+                val data = JSONObject(response)
+                val html = data.optString("html", "")
+                val count = data.optInt("count", 0)
+
+                if (count <= 0 || html.isBlank()) break
+
+                parseEpisodes(html).forEach { show ->
+                    allShows.putIfAbsent(show.url, show)
+                }
+
+                offset += count
+                hasMore = data.optBoolean("hasMore", false)
+                requests++
+            }
 
             return newHomePageResponse(
                 request.name,
-                episodes,
-                hasNext = doc.selectFirst("#loadMoreBtn") != null
+                allShows.values.toList(),
+                hasNext = false
             )
         }
 
         if (page > 1) {
-            return newHomePageResponse(request.name, emptyList(), hasNext = false)
+            return newHomePageResponse(
+                request.name,
+                emptyList(),
+                hasNext = false
+            )
         }
 
         val baseUrl = request.data.trimEnd('/')
