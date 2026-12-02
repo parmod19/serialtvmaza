@@ -292,27 +292,61 @@ class DesiTashanProvider : MainAPI() {
                 var clicked = {};
                 function send(value) {
                     if (sent || !value) return;
+                    try { value = new URL(value, location.href).href; } catch (e) {}
+                    if (!/getlink\\.php/i.test(value)) return;
                     sent = true;
                     location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(value);
                 }
+                function inspect(value) {
+                    if (!value) return;
+                    var text = String(value).replace(/&amp;/g, '&');
+                    var match = text.match(/https?:\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
+                    if (match) send(match[0]);
+                    else if (/getlink\\.php\\?/i.test(text)) send(text);
+                }
+
+                // Capture dynamically requested getlink URLs, including fetch/XHR requests.
+                var originalFetch = window.fetch;
+                if (originalFetch) {
+                    window.fetch = function () {
+                        try { inspect(arguments[0] && (arguments[0].url || arguments[0])); } catch (e) {}
+                        return originalFetch.apply(this, arguments).then(function (response) {
+                            try {
+                                var clone = response.clone();
+                                clone.text().then(inspect).catch(function () {});
+                            } catch (e) {}
+                            return response;
+                        });
+                    };
+                }
+                var originalOpen = XMLHttpRequest.prototype.open;
+                XMLHttpRequest.prototype.open = function (method, url) {
+                    try { inspect(url); } catch (e) {}
+                    return originalOpen.apply(this, arguments);
+                };
+                var originalSend = XMLHttpRequest.prototype.send;
+                XMLHttpRequest.prototype.send = function () {
+                    this.addEventListener('load', function () {
+                        try { inspect(this.responseURL); inspect(this.responseText); } catch (e) {}
+                    });
+                    return originalSend.apply(this, arguments);
+                };
+
                 function scan() {
                     if (sent) return;
-                    var root = document.getElementById('episode-player') || document;
-                    var nodes = Array.from(root.querySelectorAll('a,button,[role="button"],input,[data-url],[data-src]'));
+                    var root = document;
+                    var nodes = Array.from(root.querySelectorAll('a,button,[role="button"],input,[data-url],[data-src],[data-href]'));
                     var all = [root].concat(nodes);
                     for (var el of all) {
                         var attrs = ['href','src','data-url','data-src','data-href','onclick'];
                         for (var attr of attrs) {
                             var val = el.getAttribute && el.getAttribute(attr);
-                            if (val && /getlink\\.php|play\\.php/i.test(val)) {
-                                var match = val.match(/https?:\\/\\/[^\\s"'<>]+/);
-                                if (match) { send(match[0]); return; }
-                            }
+                            if (val) inspect(val);
+                            if (sent) return;
                         }
                     }
-                    var html = root.innerHTML || document.documentElement.innerHTML;
-                    var match = html.replace(/&amp;/g, '&').match(/https?:\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
-                    if (match) { send(match[0]); return; }
+                    inspect(document.documentElement && document.documentElement.innerHTML);
+                    if (sent) return;
                     var resources = performance.getEntriesByType('resource').map(function (x) { return x.name; });
                     var req = resources.find(function (x) { return /getlink\\.php/i.test(x); });
                     if (req) { send(req); return; }
@@ -321,13 +355,15 @@ class DesiTashanProvider : MainAPI() {
                         var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim().toLowerCase();
                         var key = label + ':' + i;
                         if (clicked[key]) return;
-                        if (/verify|try verification again|continue|check access/.test(label)) {
-                            clicked[key] = true; el.click(); return;
+                        if (/verify|try verification again|continue|check access|confirm|proceed|unlock/.test(label)) {
+                            clicked[key] = true;
+                            el.click();
+                            return;
                         }
                     });
                     var sourceButtons = nodes.filter(function (el) {
                         var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
-                        return /^(source|server|player)\\s*\\d+|^(source|server)\\s*[a-z]$/i.test(label);
+                        return /^(source|server|player|hd|watch)\\s*(source|server|player)?\\s*[-:#]?\\s*[a-z0-9]+$/i.test(label);
                     });
                     if (sourceButtons.length) {
                         var source = sourceButtons[0];
@@ -336,7 +372,8 @@ class DesiTashanProvider : MainAPI() {
                     }
                 }
                 scan();
-                setInterval(scan, 700);
+                new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+                setInterval(scan, 500);
             })();
         """.trimIndent()
         return try {
