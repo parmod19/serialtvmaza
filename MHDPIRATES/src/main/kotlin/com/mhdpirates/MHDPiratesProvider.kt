@@ -164,29 +164,42 @@ class MHDPiratesProvider : MainAPI() {
         } ?: JSONObject()
         val title = d.str("title", "name") ?: "Show"
 
-        val eps = ArrayList<Episode>()
+        val episodeRows = ArrayList<JSONObject>()
         try {
             var page = 1
             var pages = 1
             while (page <= pages && page <= 40) {
                 val body = app.get("$api/shows/$id/episodes?page=$page").text
                 pages = JSONObject(body).optJSONObject("pagination")?.optInt("pages", 1) ?: 1
-                parseList(body).forEach { e ->
-                    val ids = e.mediaIds()
-                    if (ids.isNotEmpty()) {
-                        eps.add(newEpisode(ids.joinToString(",")) {
-                            name = e.str("episode_title", "title", "name")
-                            season = e.str("season")?.toIntOrNull()
-                            episode = e.str("episode", "episode_number")?.toIntOrNull()
-                            posterUrl = e.img()
-                        })
-                    }
-                }
+                episodeRows.addAll(parseList(body))
                 page++
             }
         } catch (e: Exception) {
         }
-        eps.sortWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+
+        // The API can return one row per resolution/file. Merge rows belonging
+        // to the same season + episode so Cloudstream displays a single episode.
+        val groupedEpisodes = episodeRows.groupBy { e ->
+            val seasonNo = e.str("season", "season_number")?.toIntOrNull()
+            val episodeNo = e.str("episode", "episode_number")?.toIntOrNull()
+            if (episodeNo != null) {
+                "s${seasonNo ?: 0}:e$episodeNo"
+            } else {
+                "row:${e.str("id", "_id") ?: e.str("episode_title", "title", "name") ?: episodeRows.indexOf(e)}"
+            }
+        }
+
+        val eps = groupedEpisodes.values.mapNotNull { rows ->
+            val first = rows.first()
+            val ids = rows.flatMap { it.mediaIds() }.distinct()
+            if (ids.isEmpty()) return@mapNotNull null
+            newEpisode(ids.joinToString(",")) {
+                name = first.str("episode_title", "title", "name")
+                season = first.str("season", "season_number")?.toIntOrNull()
+                episode = first.str("episode", "episode_number")?.toIntOrNull()
+                posterUrl = first.img()
+            }
+        }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
 
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
             posterUrl = d.img()
