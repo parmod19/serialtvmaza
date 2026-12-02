@@ -260,7 +260,7 @@ class DesiTashanProvider : MainAPI() {
     // Capture the complete getlink.php URL; its response supplies an expiring play.php URL.
     private suspend fun fetchGetlinkUrls(pageUrl: String): List<String> {
         fun extract(html: String): List<String> =
-            Regex("""(?:https?:)?//[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*|(?:/|\\./|\\../)?[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""", RegexOption.IGNORE_CASE)
+            Regex("""(?:https?:)?//[^"'\s<>]*getlink\.php\?[^"'\s<>]*|(?:/|\./|\../)?[^"'\s<>]*getlink\.php\?[^"'\s<>]*""", RegexOption.IGNORE_CASE)
                 .findAll(html.replace("&amp;", "&"))
                 .mapNotNull { match ->
                     val raw = match.value.trimEnd(')', ';', ',')
@@ -304,7 +304,7 @@ class DesiTashanProvider : MainAPI() {
                 function inspect(value) {
                     if (!value) return;
                     var text = String(value).replace(/&amp;/g, '&');
-                    var match = text.match(/(?:https?:)?\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*|(?:\\/|\\.\\/|\\.\\.\\/)?[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
+                    var match = text.match(/(?:https?:)?\/\/[^\s"'<>]*getlink\.php\?[^\s"'<>]*|(?:\/|\.\/|\.\.\/)?[^\s"'<>]*getlink\.php\?[^\s"'<>]*/i);
                     if (match) send(match[0]);
                 }
 
