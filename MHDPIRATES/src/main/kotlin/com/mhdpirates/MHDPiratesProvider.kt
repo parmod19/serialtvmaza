@@ -164,42 +164,29 @@ class MHDPiratesProvider : MainAPI() {
         } ?: JSONObject()
         val title = d.str("title", "name") ?: "Show"
 
-        val episodeRows = ArrayList<JSONObject>()
+        val eps = ArrayList<Episode>()
         try {
             var page = 1
             var pages = 1
             while (page <= pages && page <= 40) {
                 val body = app.get("$api/shows/$id/episodes?page=$page").text
                 pages = JSONObject(body).optJSONObject("pagination")?.optInt("pages", 1) ?: 1
-                episodeRows.addAll(parseList(body))
+                parseList(body).forEach { e ->
+                    val ids = e.mediaIds()
+                    if (ids.isNotEmpty()) {
+                        eps.add(newEpisode(ids.joinToString(",")) {
+                            name = e.str("episode_title", "title", "name")
+                            season = e.str("season")?.toIntOrNull()
+                            episode = e.str("episode", "episode_number")?.toIntOrNull()
+                            posterUrl = e.img()
+                        })
+                    }
+                }
                 page++
             }
         } catch (e: Exception) {
         }
-
-        // The API can return one row per resolution/file. Merge rows belonging
-        // to the same season + episode so Cloudstream displays a single episode.
-        val groupedEpisodes = episodeRows.groupBy { e ->
-            val seasonNo = e.str("season", "season_number")?.toIntOrNull()
-            val episodeNo = e.str("episode", "episode_number")?.toIntOrNull()
-            if (episodeNo != null) {
-                "s${seasonNo ?: 0}:e$episodeNo"
-            } else {
-                "row:${e.str("id", "_id") ?: e.str("episode_title", "title", "name") ?: episodeRows.indexOf(e)}"
-            }
-        }
-
-        val eps = groupedEpisodes.values.mapNotNull { rows ->
-            val first = rows.first()
-            val ids = rows.flatMap { it.mediaIds() }.distinct()
-            if (ids.isEmpty()) return@mapNotNull null
-            newEpisode(ids.joinToString(",")) {
-                name = first.str("episode_title", "title", "name")
-                season = first.str("season", "season_number")?.toIntOrNull()
-                episode = first.str("episode", "episode_number")?.toIntOrNull()
-                posterUrl = first.img()
-            }
-        }.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+        eps.sortWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
 
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
             posterUrl = d.img()
@@ -221,27 +208,19 @@ class MHDPiratesProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val ids = hexId.findAll(data).map { it.value }.distinct().toList()
-        val sources = ids.map { mid ->
+        ids.forEachIndexed { i, mid ->
             val q = try {
                 JSONObject(app.get("$api/media/$mid").text).optJSONObject("data")?.str("quality")
             } catch (e: Exception) {
                 null
             }
-            Triple(mid, q, qualityOf(q))
-        }.sortedByDescending { it.third }
-
-        val qualityCounts = HashMap<String, Int>()
-        sources.forEach { (mid, q, quality) ->
-            val qualityName = q ?: "Unknown quality"
-            val count = (qualityCounts[qualityName] ?: 0) + 1
-            qualityCounts[qualityName] = count
-            val label = if (count == 1) "$name $qualityName" else "$name $qualityName (Alt $count)"
+            val label = if (q != null) "$name $q" else "$name ${i + 1}"
             callback(
                 newExtractorLink(name, label, "$api/stream/$mid") {
-                    this.quality = quality
+                    this.quality = qualityOf(q)
                 }
             )
         }
-        return sources.isNotEmpty()
+        return ids.isNotEmpty()
     }
 }
