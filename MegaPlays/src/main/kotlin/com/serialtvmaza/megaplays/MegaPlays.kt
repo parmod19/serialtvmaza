@@ -423,12 +423,12 @@ class MegaPlays : MainAPI() {
             val episodePath = data.substringBefore("?").trimEnd('/')
             val episodeSlug = episodePath.substringAfterLast('/')
             val partMatch = Regex(
-                """-part-(\\d+)$""",
+                """-part-(\d+)$""",
                 RegexOption.IGNORE_CASE
             ).find(episodeSlug)
             val requestedPart = partMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
             val baseSlug = episodeSlug.replace(
-                Regex("""-part-\\d+$""", RegexOption.IGNORE_CASE),
+                Regex("""-part-\d+$""", RegexOption.IGNORE_CASE),
                 ""
             )
             val embedUrl = "$mainUrl/embed.php?slug=${URLEncoder.encode(baseSlug, "UTF-8")}&part=$requestedPart"
