@@ -260,9 +260,13 @@ class DesiTashanProvider : MainAPI() {
     // Capture the complete getlink.php URL; its response supplies an expiring play.php URL.
     private suspend fun fetchGetlinkUrls(pageUrl: String): List<String> {
         fun extract(html: String): List<String> =
-            Regex("""https?://[^"'\s<>]*getlink\.php\?[^"'\s<>]*""")
+            Regex("""(?:https?:)?//[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*|(?:/|\\./|\\../)?[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""", RegexOption.IGNORE_CASE)
                 .findAll(html.replace("&amp;", "&"))
-                .map { it.value.trimEnd(')', ';') }
+                .mapNotNull { match ->
+                    val raw = match.value.trimEnd(')', ';', ',')
+                    try { URI(pageUrl).resolve(raw).toString() } catch (_: Exception) { null }
+                }
+                .filter { it.startsWith("http") && it.contains("getlink.php?", ignoreCase = true) }
                 .distinct()
                 .toList()
 
@@ -300,9 +304,8 @@ class DesiTashanProvider : MainAPI() {
                 function inspect(value) {
                     if (!value) return;
                     var text = String(value).replace(/&amp;/g, '&');
-                    var match = text.match(/https?:\/\/[^\s"'<>]*getlink\.php\?[^\s"'<>]*/i);
+                    var match = text.match(/(?:https?:)?\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*|(?:\\/|\\.\\/|\\.\\.\\/)?[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
                     if (match) send(match[0]);
-                    else if (/getlink\.php\?/i.test(text)) send(text);
                 }
 
                 // Capture dynamically requested getlink URLs, including fetch/XHR requests.
@@ -361,14 +364,23 @@ class DesiTashanProvider : MainAPI() {
                             return;
                         }
                     });
-                    var sourceButtons = nodes.filter(function (el) {
-                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
-                        return /^(source|server|player|hd|watch)\s*(source|server|player)?\s*[-:#]?\s*[a-z0-9]+$/i.test(label);
-                    });
-                    if (sourceButtons.length) {
-                        var source = sourceButtons[0];
-                        var key = 'source:' + (source.innerText || source.value || '');
-                        if (!clicked[key]) { clicked[key] = true; source.click(); }
+                    // The source labels vary between episodes. Only click source cards
+                    // after the page explicitly displays its source chooser.
+                    var chooserVisible = /choose a source|select source|choose server|select server/i.test(document.body ? document.body.innerText : '');
+                    if (chooserVisible) {
+                        var sourceButtons = nodes.filter(function (el) {
+                            var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
+                            var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                            var visible = rect && rect.width > 0 && rect.height > 0;
+                            var unsafe = /verify|captcha|cloudflare|continue|proceed|confirm|unlock/i.test(label);
+                            return visible && !unsafe && label.length > 0 &&
+                                (el.tagName === 'A' || el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || el.tagName === 'INPUT');
+                        });
+                        if (sourceButtons.length) {
+                            var source = sourceButtons[0];
+                            var key = 'source:' + (source.innerText || source.value || source.getAttribute('aria-label') || '');
+                            if (!clicked[key]) { clicked[key] = true; source.click(); }
+                        }
                     }
                 }
                 scan();
