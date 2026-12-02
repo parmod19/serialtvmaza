@@ -26,7 +26,6 @@ class DesiTashanPlugin : Plugin() {
             }
             val address = EditText(settingsContext).apply {
                 hint = "Paste a DesiTashan episode URL"
-                singleLine = true
                 setText("https://www.desitashan.su/")
             }
             val load = Button(settingsContext).apply { text = "Open episode for verification" }
