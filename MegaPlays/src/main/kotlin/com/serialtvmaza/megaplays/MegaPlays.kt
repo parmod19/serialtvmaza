@@ -418,43 +418,20 @@ class MegaPlays : MainAPI() {
                 headers = mapOf("User-Agent" to "Mozilla/5.0")
             ).text
 
-            // Use the page's actual player iframe, not embed URLs mentioned in
-            // related-part links or hidden markup (which can point at Part 6).
-            val pageDoc = Jsoup.parse(pageHtml, data)
-            val iframeEmbeds = pageDoc.select("iframe[src], iframe[data-src]")
-                .mapNotNull { frame ->
-                    (frame.attr("src").ifBlank { frame.attr("data-src") })
-                        .replace("&amp;", "&")
-                        .takeIf { it.contains("embed.php", ignoreCase = true) }
-                }
-
-            // MegaPlays uses a shared slug with a separate ?part=N player parameter.
-            // Prefer the iframe matching the requested /-part-N/ episode URL.
-            val requestedPart = Regex(
-                """-part-(\\d+)(?:/|$)""",
+            // MegaPlays part pages share one slug; the actual player is selected
+            // by the explicit ?part=N parameter in the embed URL.
+            val episodePath = data.substringBefore("?").trimEnd('/')
+            val episodeSlug = episodePath.substringAfterLast('/')
+            val partMatch = Regex(
+                """-part-(\\d+)$""",
                 RegexOption.IGNORE_CASE
-            ).find(data)?.groupValues?.get(1)
-
-            val iframeEmbed = requestedPart?.let { part ->
-                iframeEmbeds.firstOrNull { embed ->
-                    Regex(
-                        """[?&]part=$part(?:&|$)""",
-                        RegexOption.IGNORE_CASE
-                    ).containsMatchIn(embed)
-                }
-            } ?: iframeEmbeds.firstOrNull()
-
-            val embedPath = iframeEmbed
-                ?: Regex(
-                    """(?:https?:)?//?[^"'\s<>]*embed\.php\?[^"'\s<>]+|embed\.php\?[^"'\s<>]+"""
-                ).find(pageHtml)?.value?.replace("&amp;", "&")
-                ?: return false
-
-            val embedUrl = when {
-                embedPath.startsWith("http") -> embedPath
-                embedPath.startsWith("//") -> "https:$embedPath"
-                else -> java.net.URL(java.net.URL(data), embedPath).toString()
-            }
+            ).find(episodeSlug)
+            val requestedPart = partMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
+            val baseSlug = episodeSlug.replace(
+                Regex("""-part-\\d+$""", RegexOption.IGNORE_CASE),
+                ""
+            )
+            val embedUrl = "$mainUrl/embed.php?slug=${URLEncoder.encode(baseSlug, "UTF-8")}&part=$requestedPart"
 
             val embedHtml = app.get(
                 embedUrl,
