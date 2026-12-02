@@ -411,11 +411,33 @@ class MegaPlays : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         return try {
-            val html = app.get(data).text
+            val pageHtml = app.get(
+                data,
+                headers = mapOf("User-Agent" to "Mozilla/5.0")
+            ).text
+
+            val embedPath = Regex(
+                """embed\.php\?[^"'\s<>]+"""
+            ).find(pageHtml)?.value?.replace("&amp;", "&")
+                ?: return false
+
+            val embedUrl = if (embedPath.startsWith("http")) {
+                embedPath
+            } else {
+                "$mainUrl/$embedPath"
+            }
+
+            val embedHtml = app.get(
+                embedUrl,
+                headers = mapOf(
+                    "Referer" to data,
+                    "User-Agent" to "Mozilla/5.0"
+                )
+            ).text
 
             val rt = Regex(
                 """var\s+RT\s*=\s*["']([^"']+)["']"""
-            ).find(html)?.groupValues?.get(1)
+            ).find(embedHtml)?.groupValues?.get(1)
                 ?: return false
 
             val encodedRt = URLEncoder.encode(rt, "UTF-8")
@@ -425,8 +447,10 @@ class MegaPlays : MainAPI() {
             val response = app.get(
                 apiUrl,
                 headers = mapOf(
-                    "Referer" to data,
-                    "User-Agent" to "Mozilla/5.0"
+                    "Referer" to embedUrl,
+                    "Origin" to mainUrl,
+                    "User-Agent" to "Mozilla/5.0",
+                    "Accept" to "application/json, text/plain, */*"
                 )
             ).text
 
@@ -449,17 +473,11 @@ class MegaPlays : MainAPI() {
                 val qualityValue = label.removeSuffix("p").toIntOrNull()
                     ?: Qualities.Unknown.value
 
-                val proxyUrl =
-                    "https://proxy.megaplays.se/?t=$encodedToken"
-
-                val vodUrl =
-                    "https://vod.megaplays.se/?t=$encodedToken"
-
                 callback(
                     newExtractorLink(
                         name,
                         "$name - Server 1 (Proxy) - $label",
-                        proxyUrl,
+                        "https://proxy.megaplays.se/?t=$encodedToken",
                         ExtractorLinkType.M3U8
                     ) {
                         this.referer = ""
@@ -471,7 +489,7 @@ class MegaPlays : MainAPI() {
                     newExtractorLink(
                         name,
                         "$name - Server 2 (VOD) - $label",
-                        vodUrl,
+                        "https://vod.megaplays.se/?t=$encodedToken",
                         ExtractorLinkType.VIDEO
                     ) {
                         this.referer = ""
