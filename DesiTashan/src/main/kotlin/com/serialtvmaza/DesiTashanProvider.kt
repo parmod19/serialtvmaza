@@ -1,5 +1,6 @@
 package com.serialtvmaza
 
+import android.webkit.CookieManager
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
@@ -240,6 +241,32 @@ class DesiTashanProvider : MainAPI() {
 
         if (!html.contains("stream-access-gate")) return emptyList()
 
+        // If the user has completed the site's challenge in the visible plugin settings
+        // browser, retry with that first-party WebView session and matching user agent.
+        val browserCookies = try {
+            CookieManager.getInstance().getCookie(pageUrl)
+        } catch (_: Exception) {
+            null
+        }
+        if (!browserCookies.isNullOrBlank()) {
+            val headers = buildMap {
+                put("Cookie", browserCookies)
+                WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+            }
+            repeat(2) {
+                html = try {
+                    app.get(pageUrl, headers = headers, referer = "$mainUrl/").text
+                } catch (_: Exception) {
+                    ""
+                }
+                if (html.contains("getlink.php")) return parseTokens(html)
+                if (!html.contains("stream-access-gate")) return emptyList()
+                Thread.sleep(750)
+            }
+        }
+
+        // Hidden WebView fallback for non-interactive challenges only. Turnstile itself
+        // must be completed by the user in the visible verification screen.
         // Verification-wali JS: jab tak #episode-player mein getlink.php na aa jaaye, wait karo,
         // phir WebView ko ek signal-URL par bhejo taaki WebViewResolver use pakad sake.
         val waitScript = """
