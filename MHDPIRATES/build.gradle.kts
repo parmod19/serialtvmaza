@@ -1,11 +1,11 @@
-version = 5
+version = 6
 
 cloudstream {
-    description = "MHDPIRATES movies and shows"
+    description = "Hindi TV shows and episodes from MHDPIRATES"
     authors = listOf("parmod19")
     status = 1
-    tvTypes = listOf("Movie", "TvSeries")
+    tvTypes = listOf("TvSeries")
     requiresResources = false
     language = "hi"
-    iconUrl = "https://www.google.com/s2/favicons?domain=railway.app&sz=%size%"
+    iconUrl = "https://www.google.com/s2/favicons?domain=62.83.131.32&sz=%size%"
 }
