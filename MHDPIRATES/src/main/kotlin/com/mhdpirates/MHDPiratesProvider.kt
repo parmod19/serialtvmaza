@@ -132,7 +132,7 @@ class MHDPiratesProvider : MainAPI() {
         }
         // Skip category values that duplicate the fixed Movies/Shows rows
         val categories = all.mapNotNull { it.str("category") }.distinct()
-            .filterNot { it.equals("movie", true) || it.contains("show", true) }
+            .filterNot { it.equals("movie", true) || it.contains("show", true) || it.contains("trending", true) }
             .take(15)
         for (name in categories) {
             add(name, rowOf(all.filter { it.str("category") == name }, "auto"))
