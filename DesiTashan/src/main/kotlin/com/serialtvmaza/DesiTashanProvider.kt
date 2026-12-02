@@ -287,12 +287,56 @@ class DesiTashanProvider : MainAPI() {
         }
 
         val script = """
-            (function poll() {
-                var el = document.getElementById('episode-player');
-                var html = el ? el.innerHTML : document.documentElement.innerHTML;
-                if (html.indexOf('getlink.php') !== -1) {
-                    location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(html);
-                } else setTimeout(poll, 500);
+            (function () {
+                var sent = false;
+                var clicked = {};
+                function send(value) {
+                    if (sent || !value) return;
+                    sent = true;
+                    location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(value);
+                }
+                function scan() {
+                    if (sent) return;
+                    var root = document.getElementById('episode-player') || document;
+                    var nodes = Array.from(root.querySelectorAll('a,button,[role="button"],input,[data-url],[data-src]'));
+                    var all = [root].concat(nodes);
+                    for (var el of all) {
+                        var attrs = ['href','src','data-url','data-src','data-href','onclick'];
+                        for (var attr of attrs) {
+                            var val = el.getAttribute && el.getAttribute(attr);
+                            if (val && /getlink\\.php|play\\.php/i.test(val)) {
+                                var match = val.match(/https?:\\/\\/[^\\s"'<>]+/);
+                                if (match) { send(match[0]); return; }
+                            }
+                        }
+                    }
+                    var html = root.innerHTML || document.documentElement.innerHTML;
+                    var match = html.replace(/&amp;/g, '&').match(/https?:\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
+                    if (match) { send(match[0]); return; }
+                    var resources = performance.getEntriesByType('resource').map(function (x) { return x.name; });
+                    var req = resources.find(function (x) { return /getlink\\.php/i.test(x); });
+                    if (req) { send(req); return; }
+
+                    nodes.forEach(function (el, i) {
+                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim().toLowerCase();
+                        var key = label + ':' + i;
+                        if (clicked[key]) return;
+                        if (/verify|try verification again|continue|check access/.test(label)) {
+                            clicked[key] = true; el.click(); return;
+                        }
+                    });
+                    var sourceButtons = nodes.filter(function (el) {
+                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
+                        return /^(source|server|player)\\s*\\d+|^(source|server)\\s*[a-z]$/i.test(label);
+                    });
+                    if (sourceButtons.length) {
+                        var source = sourceButtons[0];
+                        var key = 'source:' + (source.innerText || source.value || '');
+                        if (!clicked[key]) { clicked[key] = true; source.click(); }
+                    }
+                }
+                scan();
+                setInterval(scan, 700);
             })();
         """.trimIndent()
         return try {
