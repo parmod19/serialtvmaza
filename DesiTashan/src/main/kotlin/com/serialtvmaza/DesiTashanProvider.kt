@@ -292,113 +292,71 @@ class DesiTashanProvider : MainAPI() {
 
         val script = """
             (function () {
-                var sent = false;
-                var clicked = {};
-                function send(value) {
-                    if (sent || !value) return;
-                    try { value = new URL(value, location.href).href; } catch (e) {}
-                    if (!/getlink\.php/i.test(value)) return;
-                    sent = true;
-                    location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(value);
-                }
-                function inspect(value) {
-                    if (!value) return;
-                    var text = String(value).replace(/&amp;/g, '&');
-                    var match = text.match(/(?:https?:)?\/\/[^\s"'<>]*getlink\.php\?[^\s"'<>]*|(?:\/|\.\/|\.\.\/)?[^\s"'<>]*getlink\.php\?[^\s"'<>]*/i);
-                    if (match) send(match[0]);
-                }
+                if (window.__desiTashanResolverInstalled) return;
+                window.__desiTashanResolverInstalled = true;
+                var clicked = new WeakSet();
 
-                // Capture dynamically requested getlink URLs, including fetch/XHR requests.
-                var originalFetch = window.fetch;
-                if (originalFetch) {
-                    window.fetch = function () {
-                        try { inspect(arguments[0] && (arguments[0].url || arguments[0])); } catch (e) {}
-                        return originalFetch.apply(this, arguments).then(function (response) {
-                            try {
-                                var clone = response.clone();
-                                clone.text().then(inspect).catch(function () {});
-                            } catch (e) {}
-                            return response;
-                        });
-                    };
+                function visible(el) {
+                    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                    return !!(rect && rect.width > 0 && rect.height > 0);
                 }
-                var originalOpen = XMLHttpRequest.prototype.open;
-                XMLHttpRequest.prototype.open = function (method, url) {
-                    try { inspect(url); } catch (e) {}
-                    return originalOpen.apply(this, arguments);
-                };
-                var originalSend = XMLHttpRequest.prototype.send;
-                XMLHttpRequest.prototype.send = function () {
-                    this.addEventListener('load', function () {
-                        try { inspect(this.responseURL); inspect(this.responseText); } catch (e) {}
-                    });
-                    return originalSend.apply(this, arguments);
-                };
 
                 function scan() {
-                    if (sent) return;
-                    var root = document;
-                    var nodes = Array.from(root.querySelectorAll('a,button,[role="button"],input,[data-url],[data-src],[data-href]'));
-                    var all = [root].concat(nodes);
-                    for (var el of all) {
-                        var attrs = ['href','src','data-url','data-src','data-href','onclick'];
-                        for (var attr of attrs) {
-                            var val = el.getAttribute && el.getAttribute(attr);
-                            if (val) inspect(val);
-                            if (sent) return;
-                        }
-                    }
-                    inspect(document.documentElement && document.documentElement.innerHTML);
-                    if (sent) return;
-                    var resources = performance.getEntriesByType('resource').map(function (x) { return x.name; });
-                    var req = resources.find(function (x) { return /getlink\.php/i.test(x); });
-                    if (req) { send(req); return; }
+                    var bodyText = document.body ? document.body.innerText : '';
+                    var nodes = Array.from(document.querySelectorAll(
+                        'a,button,[role="button"],input[type="button"],input[type="submit"]'
+                    ));
 
-                    nodes.forEach(function (el, i) {
-                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim().toLowerCase();
-                        var key = label + ':' + i;
-                        if (clicked[key]) return;
-                        if (/verify|try verification again|continue|check access|confirm|proceed|unlock/.test(label)) {
-                            clicked[key] = true;
+                    nodes.forEach(function (el) {
+                        if (clicked.has(el) || !visible(el)) return;
+                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '')
+                            .trim().toLowerCase();
+                        if (/^(verify|verify you are human|try verification again|check access|continue|proceed|confirm|unlock)$/.test(label)) {
+                            clicked.add(el);
                             el.click();
-                            return;
                         }
                     });
-                    // The source labels vary between episodes. Only click source cards
-                    // after the page explicitly displays its source chooser.
-                    var chooserVisible = /choose a source|select source|choose server|select server/i.test(document.body ? document.body.innerText : '');
-                    if (chooserVisible) {
-                        var sourceButtons = nodes.filter(function (el) {
-                            var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
-                            var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-                            var visible = rect && rect.width > 0 && rect.height > 0;
-                            var unsafe = /verify|captcha|cloudflare|continue|proceed|confirm|unlock/i.test(label);
-                            return visible && !unsafe && label.length > 0 &&
-                                (el.tagName === 'A' || el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || el.tagName === 'INPUT');
-                        });
-                        if (sourceButtons.length) {
-                            var source = sourceButtons[0];
-                            var key = 'source:' + (source.innerText || source.value || source.getAttribute('aria-label') || '');
-                            if (!clicked[key]) { clicked[key] = true; source.click(); }
-                        }
+
+                    var chooser = /choose a source|choose source|select source|available sources|choose server|select server/i.test(bodyText);
+                    if (!chooser) return;
+
+                    var candidates = nodes.filter(function (el) {
+                        if (clicked.has(el) || !visible(el)) return false;
+                        var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
+                        if (!label || /verify|captcha|cloudflare|continue|proceed|confirm|unlock|choose a source|select source/i.test(label)) return false;
+                        return label.length < 100;
+                    });
+                    if (candidates.length) {
+                        clicked.add(candidates[0]);
+                        candidates[0].click();
                     }
                 }
+
                 scan();
-                new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+                new MutationObserver(scan).observe(document.documentElement, {
+                    childList: true, subtree: true, attributes: true
+                });
                 setInterval(scan, 500);
             })();
         """.trimIndent()
+
         return try {
+            // Intercept the real getlink.php request itself. This also catches requests
+            // made inside cross-origin iframes, which document-level JS cannot inspect.
+            // Disable OkHttp so Cloudflare/player requests use WebView's own network stack.
             val resolver = WebViewResolver(
-                interceptUrl = Regex("cs-done\\.invalid"),
+                interceptUrl = Regex("""getlink\.php(?:\?|$)""", RegexOption.IGNORE_CASE),
                 additionalUrls = listOf(),
+                useOkhttp = false,
                 script = script,
-                timeout = 30_000L
+                timeout = 45_000L
             )
             val result = app.get(pageUrl, referer = "$mainUrl/", interceptor = resolver)
-            val encoded = Regex("[?&]data=([^&]+)").find(result.url)?.groupValues?.get(1)
-                ?: return emptyList()
-            extract(URLDecoder.decode(encoded, "UTF-8"))
+            if (result.url.contains("getlink.php?", ignoreCase = true)) {
+                listOf(result.url)
+            } else {
+                extract(result.text)
+            }
         } catch (_: Exception) {
             emptyList()
         }
