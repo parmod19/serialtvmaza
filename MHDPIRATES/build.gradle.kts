@@ -1,4 +1,4 @@
-version = 10
+version = 9
 
 cloudstream {
     description = "Hindi TV shows and episodes from MHDPIRATES"
