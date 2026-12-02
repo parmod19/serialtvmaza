@@ -6,17 +6,19 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 class MHDPiratesProvider : MainAPI() {
-    override var mainUrl = "http://62.83.131.32"
+    override var mainUrl = "http://62.83.131.32:9091"
     override var name = "MHDPIRATES"
     override var lang = "hi"
     override val hasMainPage = true
-    override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
+    override val supportedTypes = setOf(TvType.TvSeries)
 
     private val api = "$mainUrl/api/v1"
     private val hexId = Regex("[0-9a-f]{32}")
 
     override val mainPage = mainPageOf(
-        "$api/home" to "Home"
+        "$api/recent?page=" to "Recently Added",
+        "$api/trending?page=" to "Trending",
+        "$api/shows?page=" to "All Shows"
     )
 
     // ---------- helpers ----------
@@ -95,19 +97,9 @@ class MHDPiratesProvider : MainAPI() {
             ?: str("title", "name", "filename") ?: return null
         val title = baseTitle + episodeTag()
         val poster = img()
-        val t = (str("type") ?: "") + " " + (str("category") ?: "")
-        val looksShow = t.contains("show", true) || t.contains("series", true)
-
-        val url: String
-        val isShow: Boolean
-        when {
-            showId != null -> { url = "show:$showId"; isShow = true }
-            mode == "show" -> { url = "show:$id"; isShow = true }
-            mode == "movie" -> { url = "movie:$id"; isShow = false }
-            else -> { url = "media:$id"; isShow = looksShow }
-        }
-        return if (isShow) newTvSeriesSearchResponse(title, url, TvType.TvSeries) { posterUrl = poster }
-        else newMovieSearchResponse(title, url, TvType.Movie) { posterUrl = poster }
+        // This API contains TV shows and episodes only.
+        val url = "show:${showId ?: id}"
+        return newTvSeriesSearchResponse(title, url, TvType.TvSeries) { posterUrl = poster }
     }
 
     private fun List<SearchResponse>.dedupe(): List<SearchResponse> = distinctBy { it.url }
@@ -127,21 +119,18 @@ class MHDPiratesProvider : MainAPI() {
         }
 
         val recentRows = try { fetchAllJson("$api/recent?page=") } catch (e: Exception) { emptyList() }
-        val movieRows = try { fetchAllJson("$api/movies?page=") } catch (e: Exception) { emptyList() }
         val showRows = try { fetchAllJson("$api/shows?page=") } catch (e: Exception) { emptyList() }
+        val trendingRows = try { fetchAllJson("$api/trending?page=") } catch (e: Exception) { emptyList() }
 
-        // Fixed rows
-        add("Recent", rowOf(recentRows, "auto"))
-        add("Movies", rowOf(movieRows, "movie"))
-        add("Shows", rowOf(showRows, "show"))
+        add("Recently Added", rowOf(recentRows + showRows, "show"))
+        add("Trending", rowOf(trendingRows + showRows, "show"))
+        add("All Shows", rowOf(showRows, "show"))
 
-        // OTT rows: one per distinct ott_platform found in the Recent items
-        for (name in recentRows.mapNotNull { it.str("ott_platform") }.distinct().sorted()) {
-            add("OTT: $name", rowOf(recentRows.filter { it.str("ott_platform") == name }, "auto"))
+        for (name in (recentRows + showRows).mapNotNull { it.str("ott_platform") }.distinct().sorted()) {
+            add("OTT: $name", rowOf((recentRows + showRows).filter { it.str("ott_platform") == name }, "show"))
         }
 
-        // Language and category rows are derived from all loaded items
-        val all = recentRows + movieRows + showRows
+        val all = recentRows + showRows + trendingRows
         for (name in all.mapNotNull { it.str("language") }.distinct().take(15)) {
             add("Language: $name", rowOf(all.filter { it.str("language") == name }, "auto"))
         }
@@ -159,30 +148,20 @@ class MHDPiratesProvider : MainAPI() {
     // ---------- search ----------
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val body = app.get("$api/search?q=${enc(query)}").text
-        return parseList(body).mapNotNull { it.toResult("auto") }.dedupe()
+        val shows = try {
+            parseList(app.get("$api/search/shows?q=${enc(query)}").text)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val episodes = try {
+            parseList(app.get("$api/search/episodes?q=${enc(query)}").text)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return (shows + episodes).mapNotNull { it.toResult("show") }.dedupe()
     }
 
     // ---------- load ----------
-
-    private suspend fun loadMedia(url: String, id: String): LoadResponse {
-        val d = try {
-            JSONObject(app.get("$api/media/$id").text).optJSONObject("data")
-        } catch (e: Exception) {
-            null
-        } ?: JSONObject()
-
-        val sid = d.str("show_id")
-        if (sid != null && sid != id) {
-            return loadShow("show:$sid", sid)
-        }
-        val title = d.str("title", "show_title", "name") ?: "Video"
-        return newMovieLoadResponse(title, url, TvType.Movie, id) {
-            posterUrl = d.img() ?: fixUrl("/media/thumb/$id")
-            plot = d.str("description", "overview", "plot")
-            year = d.str("year")?.toIntOrNull()
-        }
-    }
 
     private suspend fun loadShow(url: String, id: String): LoadResponse {
         val d = try {
@@ -215,7 +194,6 @@ class MHDPiratesProvider : MainAPI() {
         } catch (e: Exception) {
         }
         eps.sortWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
-        if (eps.isEmpty()) return loadMedia("media:$id", id)
 
         return newTvSeriesLoadResponse(title, url, TvType.TvSeries, eps) {
             posterUrl = d.img()
@@ -225,20 +203,7 @@ class MHDPiratesProvider : MainAPI() {
 
     override suspend fun load(url: String): LoadResponse {
         val id = hexId.find(url)?.value ?: url.substringAfter(":")
-        return when {
-            url.contains("show:") -> loadShow("show:$id", id)
-            url.contains("media:") -> loadMedia("media:$id", id)
-            else -> {
-                val d = JSONObject(app.get("$api/movies/$id").text).optJSONObject("data") ?: JSONObject()
-                val title = d.str("title", "name") ?: "Movie"
-                val ids = d.mediaIds().ifEmpty { listOf(id) }
-                newMovieLoadResponse(title, "movie:$id", TvType.Movie, ids.joinToString(",")) {
-                    posterUrl = d.img()
-                    plot = d.str("description", "overview", "plot")
-                    year = d.str("year")?.toIntOrNull()
-                }
-            }
-        }
+        return loadShow("show:$id", id)
     }
 
     // ---------- links ----------
