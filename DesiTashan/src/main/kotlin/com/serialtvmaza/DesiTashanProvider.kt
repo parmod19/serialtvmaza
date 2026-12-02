@@ -293,16 +293,16 @@ class DesiTashanProvider : MainAPI() {
                 function send(value) {
                     if (sent || !value) return;
                     try { value = new URL(value, location.href).href; } catch (e) {}
-                    if (!/getlink\\.php/i.test(value)) return;
+                    if (!/getlink\.php/i.test(value)) return;
                     sent = true;
                     location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(value);
                 }
                 function inspect(value) {
                     if (!value) return;
                     var text = String(value).replace(/&amp;/g, '&');
-                    var match = text.match(/https?:\\/\\/[^\\s"'<>]*getlink\\.php\\?[^\\s"'<>]*/i);
+                    var match = text.match(/https?:\/\/[^\s"'<>]*getlink\.php\?[^\s"'<>]*/i);
                     if (match) send(match[0]);
-                    else if (/getlink\\.php\\?/i.test(text)) send(text);
+                    else if (/getlink\.php\?/i.test(text)) send(text);
                 }
 
                 // Capture dynamically requested getlink URLs, including fetch/XHR requests.
@@ -348,7 +348,7 @@ class DesiTashanProvider : MainAPI() {
                     inspect(document.documentElement && document.documentElement.innerHTML);
                     if (sent) return;
                     var resources = performance.getEntriesByType('resource').map(function (x) { return x.name; });
-                    var req = resources.find(function (x) { return /getlink\\.php/i.test(x); });
+                    var req = resources.find(function (x) { return /getlink\.php/i.test(x); });
                     if (req) { send(req); return; }
 
                     nodes.forEach(function (el, i) {
@@ -363,7 +363,7 @@ class DesiTashanProvider : MainAPI() {
                     });
                     var sourceButtons = nodes.filter(function (el) {
                         var label = ((el.innerText || el.value || el.getAttribute('aria-label') || '') + '').trim();
-                        return /^(source|server|player|hd|watch)\\s*(source|server|player)?\\s*[-:#]?\\s*[a-z0-9]+$/i.test(label);
+                        return /^(source|server|player|hd|watch)\s*(source|server|player)?\s*[-:#]?\s*[a-z0-9]+$/i.test(label);
                     });
                     if (sourceButtons.length) {
                         var source = sourceButtons[0];
