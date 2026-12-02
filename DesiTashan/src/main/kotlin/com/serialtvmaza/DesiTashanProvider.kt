@@ -125,17 +125,21 @@ class DesiTashanProvider : MainAPI() {
             unique.reversed()
         }
 
-        // Do not resolve player tokens while opening show metadata; resolve them only on playback.
-        // A single episode entry can expose all available parts as separate stream links.
-        val partCount = 1
+        // Detect available parts for each episode while building the playlist.
+        // Each part becomes a sequential CloudStream episode so Autoplay advances
+        // from Part 1 to Part 2 (and onward) after the current part finishes.
+        val partCounts = LinkedHashMap<String, Int>()
+        for (card in ordered) {
+            partCounts[card.href] = detectPartCountForPlaylist(card.href)
+        }
 
         val poster = fixUrlNull(first.selectFirst("meta[property=og:image]")?.attr("content"))
             ?: unique.firstOrNull()?.poster
 
-        // Har part ek alag "episode" banta hai, taaki app ka Autoplay next episode chale
         val episodes = ArrayList<Episode>()
         var n = 0
         for (c in ordered) {
+            val partCount = partCounts[c.href] ?: 1
             for (p in 1..partCount) {
                 n++
                 val label = listOfNotNull(
@@ -144,8 +148,9 @@ class DesiTashanProvider : MainAPI() {
                     if (partCount > 1) "Part $p" else null
                 ).joinToString(" • ").ifBlank { c.title }
                 val number = n
+                val episodeData = if (partCount > 1) "${c.href}#part=$p" else c.href
                 episodes.add(
-                    newEpisode(c.href) {
+                    newEpisode(episodeData) {
                         this.name = label
                         this.episode = number
                         this.posterUrl = c.poster
@@ -231,6 +236,37 @@ class DesiTashanProvider : MainAPI() {
             }
         }
         return found
+    }
+
+    // Lightweight part detection for the show playlist. Reuse the user's
+    // verified WebView cookies, but avoid opening a new WebView for every archive card.
+    // If the site withholds player data, retain the episode as a single part.
+    private suspend fun detectPartCountForPlaylist(pageUrl: String): Int {
+        val directHtml = try {
+            app.get(pageUrl, referer = "$mainUrl/").text
+        } catch (_: Exception) {
+            ""
+        }
+        val directCount = parseTokens(directHtml).size
+        if (directCount > 0) return directCount
+
+        val browserCookies = try {
+            CookieManager.getInstance().getCookie(pageUrl)
+        } catch (_: Exception) {
+            null
+        }
+        if (browserCookies.isNullOrBlank()) return 1
+
+        val headers = buildMap {
+            put("Cookie", browserCookies)
+            WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+        }
+        val verifiedHtml = try {
+            app.get(pageUrl, headers = headers, referer = "$mainUrl/").text
+        } catch (_: Exception) {
+            ""
+        }
+        return parseTokens(verifiedHtml).size.coerceAtLeast(1)
     }
 
     // Episode page se getlink ke tokens nikalta hai. Pehle seedha fetch try karta hai
