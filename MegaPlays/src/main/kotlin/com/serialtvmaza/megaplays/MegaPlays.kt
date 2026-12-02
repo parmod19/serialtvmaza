@@ -419,7 +419,7 @@ class MegaPlays : MainAPI() {
             // Episode pages can include stale embeds for earlier parts.
             // Collect all embed.php URLs and prefer the last one (active player).
             val embedCandidates = Regex(
-                """(?:https?:)?//?[^"'\\s<>]*embed\.php\?[^"'\\s<>]+|embed\.php\?[^"'\\s<>]+"""
+                """(?:https?:)?//?[^"'\s<>]*embed\.php\?[^"'\s<>]+|embed\.php\?[^"'\s<>]+"""
             ).findAll(pageHtml)
                 .map { it.value.replace("&amp;", "&") }
                 .toList()
