@@ -221,19 +221,27 @@ class MHDPiratesProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val ids = hexId.findAll(data).map { it.value }.distinct().toList()
-        ids.forEachIndexed { i, mid ->
+        val sources = ids.map { mid ->
             val q = try {
                 JSONObject(app.get("$api/media/$mid").text).optJSONObject("data")?.str("quality")
             } catch (e: Exception) {
                 null
             }
-            val label = if (q != null) "$name $q" else "$name ${i + 1}"
+            Triple(mid, q, qualityOf(q))
+        }.sortedByDescending { it.third }
+
+        val qualityCounts = HashMap<String, Int>()
+        sources.forEach { (mid, q, quality) ->
+            val qualityName = q ?: "Unknown quality"
+            val count = (qualityCounts[qualityName] ?: 0) + 1
+            qualityCounts[qualityName] = count
+            val label = if (count == 1) "$name $qualityName" else "$name $qualityName (Alt $count)"
             callback(
                 newExtractorLink(name, label, "$api/stream/$mid") {
-                    this.quality = qualityOf(q)
+                    this.quality = quality
                 }
             )
         }
-        return ids.isNotEmpty()
+        return sources.isNotEmpty()
     }
 }
