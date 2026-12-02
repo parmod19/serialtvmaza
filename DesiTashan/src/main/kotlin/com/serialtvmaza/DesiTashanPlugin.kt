@@ -1,7 +1,6 @@
 package com.serialtvmaza
 
 import android.content.Context
-import android.graphics.Color
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -9,7 +8,6 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.lagradost.cloudstream3.plugins.Plugin
 
 @com.lagradost.cloudstream3.plugins.CloudstreamPlugin
@@ -58,7 +56,7 @@ class DesiTashanPlugin : Plugin() {
                 if (url.startsWith("https://www.desitashan.su/")) browser.loadUrl(url)
                 else address.error = "Enter a DesiTashan HTTPS episode URL"
             }
-            MaterialAlertDialogBuilder(settingsContext)
+            android.app.AlertDialog.Builder(settingsContext)
                 .setTitle("DesiTashan verification")
                 .setMessage("Open an episode here and complete the site's verification if prompted. Keep this dialog open until the episode player area loads.")
                 .setView(root)
