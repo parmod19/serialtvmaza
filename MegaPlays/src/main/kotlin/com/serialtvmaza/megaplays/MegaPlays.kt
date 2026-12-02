@@ -369,8 +369,11 @@ class MegaPlays : MainAPI() {
             }
 
             val label = a.text().trim()
+            // Only read a number explicitly attached to "Part".
+            // Broad digit matching can mistake Bigg Boss 20 / episode 88 / date
+            // for the part number and scramble the episode order.
             val number = Regex(
-                """(?:Part\s*)?(\d+)""",
+                """\bPart\s*(\d+)\b""",
                 RegexOption.IGNORE_CASE
             ).find(label)?.groupValues?.get(1)?.toIntOrNull()
                 ?: Regex("""part-(\d+)""", RegexOption.IGNORE_CASE)
