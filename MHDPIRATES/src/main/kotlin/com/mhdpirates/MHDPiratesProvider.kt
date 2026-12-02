@@ -127,9 +127,6 @@ class MHDPiratesProvider : MainAPI() {
         }
 
         val all = recentRows + showRows
-        for (name in all.mapNotNull { it.str("language") }.distinct().take(15)) {
-            add("Language: $name", rowOf(all.filter { it.str("language") == name }, "auto"))
-        }
         // Skip category values that duplicate the fixed Movies/Shows rows
         val categories = all.mapNotNull { it.str("category") }.distinct()
             .filterNot { it.equals("movie", true) || it.contains("show", true) || it.contains("trending", true) }
