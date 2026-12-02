@@ -201,7 +201,7 @@ class DesiTashanProvider : MainAPI() {
                 // getlink.php redirects to a short-lived, signed play.php download URL.
                 val videoUrl = sequenceOf(response.url, response.text)
                     .mapNotNull { value ->
-                        Regex("""https?://[^"'\\s<>]+/hls/play\\.php\\?[^"'\\s<>]+""")
+                        Regex("""https?://[^"'\s<>]+/hls/play\.php\?[^"'\s<>]+""")
                             .find(value.replace("&amp;", "&"))?.value
                     }
                     .firstOrNull()
@@ -230,7 +230,7 @@ class DesiTashanProvider : MainAPI() {
     // Capture the complete getlink.php URL; its response supplies an expiring play.php URL.
     private suspend fun fetchGetlinkUrls(pageUrl: String): List<String> {
         fun extract(html: String): List<String> =
-            Regex("""https?://[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""")
+            Regex("""https?://[^"'\s<>]*getlink\.php\?[^"'\s<>]*""")
                 .findAll(html.replace("&amp;", "&"))
                 .map { it.value.trimEnd(')', ';') }
                 .distinct()
