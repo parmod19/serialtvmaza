@@ -416,27 +416,18 @@ class MegaPlays : MainAPI() {
                 headers = mapOf("User-Agent" to "Mozilla/5.0")
             ).text
 
-            // Prefer the actual player iframe on this episode page.
-            // A page can contain hidden/old embed URLs before the active player;
-            // taking the first regex match can incorrectly load Part 1 for Part 2.
-            val episodeDoc = Jsoup.parse(pageHtml, data)
-            val iframeUrl = episodeDoc.selectFirst(
-                "iframe[src*='embed.php'], iframe[data-src*='embed.php']"
-            )?.let { frame ->
-                frame.absUrl("src").ifBlank {
-                    frame.absUrl("data-src")
-                }
-            }.orEmpty()
-
+            // Episode pages can include stale embeds for earlier parts.
+            // Collect all embed.php URLs and prefer the last one (active player).
             val embedCandidates = Regex(
-                """embed\.php\?[^"'\s<>]+"""
+                """(?:https?:)?//?[^"'\\s<>]*embed\.php\?[^"'\\s<>]+|embed\.php\?[^"'\\s<>]+"""
             ).findAll(pageHtml)
                 .map { it.value.replace("&amp;", "&") }
                 .toList()
 
-            val embedPath = iframeUrl.ifBlank {
-                embedCandidates.firstOrNull().orEmpty()
-            }.ifBlank { return false }
+            val embedPath = embedCandidates.lastOrNull()
+                ?.trimEnd(')', ';', ',')
+                .orEmpty()
+                .ifBlank { return false }
 
             val embedUrl = when {
                 embedPath.startsWith("http") -> embedPath
