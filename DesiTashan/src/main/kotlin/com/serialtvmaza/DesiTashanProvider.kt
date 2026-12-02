@@ -5,6 +5,10 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.network.WebViewResolver
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
@@ -108,14 +112,20 @@ class DesiTashanProvider : MainAPI() {
         cards.addAll(first.select("article.card").mapNotNull { it.toCard() })
 
         val base = showUrl.trimEnd('/')
-        for (p in 2..minOf(lastPage, maxEpisodePages)) {
-            try {
-                val doc = app.get("$base/page/$p/", referer = "$mainUrl/").document
-                cards.addAll(doc.select("article.card").mapNotNull { it.toCard() })
-            } catch (e: Exception) {
-                break
-            }
+        // Fetch additional episode pages concurrently instead of waiting for each page in sequence.
+        val extraCards = coroutineScope {
+            (2..minOf(lastPage, maxEpisodePages)).map { p ->
+                async {
+                    try {
+                        app.get("$base/page/$p/", referer = "$mainUrl/").document
+                            .select("article.card").mapNotNull { it.toCard() }
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            }.awaitAll().flatten()
         }
+        cards.addAll(extraCards)
 
         val unique = cards.distinctBy { it.href }
         val ordered = if (unique.isNotEmpty() && unique.all { it.epNo != null }) {
@@ -124,14 +134,9 @@ class DesiTashanProvider : MainAPI() {
             unique.reversed()
         }
 
-        // Sabse naye episode se pata karo ki ek episode ke kitne parts hote hain
-        val partCount = if (unique.isNotEmpty()) {
-            try {
-                fetchTokens(unique.first().href).size.coerceIn(1, 8)
-            } catch (e: Exception) {
-                1
-            }
-        } else 1
+        // Do not resolve player tokens while opening show metadata; resolve them only on playback.
+        // A single episode entry can expose all available parts as separate stream links.
+        val partCount = 1
 
         val poster = fixUrlNull(first.selectFirst("meta[property=og:image]")?.attr("content"))
             ?: unique.firstOrNull()?.poster
@@ -236,7 +241,7 @@ class DesiTashanProvider : MainAPI() {
         for (i in 1..3) {
             html = app.get(pageUrl, referer = "$mainUrl/").text
             if (html.contains("getlink.php")) return parseTokens(html)
-            if (!html.contains("stream-access-gate")) Thread.sleep(1500) else break
+            if (!html.contains("stream-access-gate")) delay(1500) else break
         }
 
         if (!html.contains("stream-access-gate")) return emptyList()
@@ -261,7 +266,7 @@ class DesiTashanProvider : MainAPI() {
                 }
                 if (html.contains("getlink.php")) return parseTokens(html)
                 if (!html.contains("stream-access-gate")) return emptyList()
-                Thread.sleep(750)
+                delay(750)
             }
         }
 
