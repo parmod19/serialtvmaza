@@ -421,12 +421,28 @@ class MegaPlays : MainAPI() {
             // Use the page's actual player iframe, not embed URLs mentioned in
             // related-part links or hidden markup (which can point at Part 6).
             val pageDoc = Jsoup.parse(pageHtml, data)
-            val iframeEmbed = pageDoc.select("iframe[src], iframe[data-src]")
+            val iframeEmbeds = pageDoc.select("iframe[src], iframe[data-src]")
                 .mapNotNull { frame ->
                     (frame.attr("src").ifBlank { frame.attr("data-src") })
+                        .replace("&amp;", "&")
                         .takeIf { it.contains("embed.php", ignoreCase = true) }
                 }
-                .firstOrNull()
+
+            // MegaPlays uses a shared slug with a separate ?part=N player parameter.
+            // Prefer the iframe matching the requested /-part-N/ episode URL.
+            val requestedPart = Regex(
+                """-part-(\\d+)(?:/|$)""",
+                RegexOption.IGNORE_CASE
+            ).find(data)?.groupValues?.get(1)
+
+            val iframeEmbed = requestedPart?.let { part ->
+                iframeEmbeds.firstOrNull { embed ->
+                    Regex(
+                        """[?&]part=$part(?:&|$)""",
+                        RegexOption.IGNORE_CASE
+                    ).containsMatchIn(embed)
+                }
+            } ?: iframeEmbeds.firstOrNull()
 
             val embedPath = iframeEmbed
                 ?: Regex(
