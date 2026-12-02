@@ -154,7 +154,7 @@ class DesiTashanProvider : MainAPI() {
                 ).joinToString(" • ").ifBlank { c.title }
                 val number = n
                 episodes.add(
-                    newEpisode("${c.href}#part=$p") {
+                    newEpisode(c.href) {
                         this.name = label
                         this.episode = number
                         this.posterUrl = c.poster
