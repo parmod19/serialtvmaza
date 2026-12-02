@@ -235,44 +235,47 @@ class DesiTashanProvider : MainAPI() {
 
     // Episode page se getlink ke tokens nikalta hai. Pehle seedha fetch try karta hai
     // (gate na ho to); agar gate mil jaaye, to WebView se verification hone deta hai.
+    // First-party verification browser ki cookies use karo. Gate ka exact HTML marker
+    // stable nahi hai, isliye marker na milne par jaldi empty return mat karo.
     private suspend fun fetchTokens(pageUrl: String): List<Pair<String, String>> {
         var html = ""
-        for (i in 1..3) {
+        try {
             html = app.get(pageUrl, referer = "$mainUrl/").text
-            if (html.contains("getlink.php")) return parseTokens(html)
-            if (!html.contains("stream-access-gate")) Thread.sleep(1500) else break
+            if (html.contains("getlink.php")) {
+                val parsed = parseTokens(html)
+                if (parsed.isNotEmpty()) return parsed
+            }
+        } catch (_: Exception) {
+            // Continue with the verified WebView session below.
         }
 
-        if (!html.contains("stream-access-gate")) return emptyList()
-
-        // If the user has completed the site's challenge in the visible plugin settings
-        // browser, retry with that first-party WebView session and matching user agent.
+        // Visible settings WebView stores the completed first-party challenge cookies.
         val browserCookies = try {
             CookieManager.getInstance().getCookie(pageUrl)
         } catch (_: Exception) {
             null
         }
+
         if (!browserCookies.isNullOrBlank()) {
             val headers = buildMap {
                 put("Cookie", browserCookies)
                 WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
             }
-            repeat(2) {
+            repeat(3) {
                 html = try {
                     app.get(pageUrl, headers = headers, referer = "$mainUrl/").text
                 } catch (_: Exception) {
                     ""
                 }
-                if (html.contains("getlink.php")) return parseTokens(html)
-                if (!html.contains("stream-access-gate")) return emptyList()
-                Thread.sleep(750)
+                if (html.contains("getlink.php")) {
+                    val parsed = parseTokens(html)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+                Thread.sleep(1000)
             }
         }
 
-        // Hidden WebView fallback for non-interactive challenges only. Turnstile itself
-        // must be completed by the user in the visible verification screen.
-        // Verification-wali JS: jab tak #episode-player mein getlink.php na aa jaaye, wait karo,
-        // phir WebView ko ek signal-URL par bhejo taaki WebViewResolver use pakad sake.
+        // Final WebView attempt: run the episode page JS and capture its generated getlink URL.
         val waitScript = """
             (function poll() {
                 var el = document.getElementById('episode-player');
@@ -293,10 +296,11 @@ class DesiTashanProvider : MainAPI() {
             )
             val resolved = app.get(pageUrl, referer = "$mainUrl/", interceptor = resolver)
             val signalUrl = resolved.url
-            val encoded = Regex("[?&]data=([^&]+)").find(signalUrl)?.groupValues?.get(1) ?: return emptyList()
+            val encoded = Regex("[?&]data=([^&]+)").find(signalUrl)?.groupValues?.get(1)
+                ?: return emptyList()
             val innerHtml = URLDecoder.decode(encoded, "UTF-8")
             parseTokens(innerHtml)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
