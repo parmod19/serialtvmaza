@@ -186,48 +186,99 @@ class DesiTashanProvider : MainAPI() {
         val target = Regex("#part=(\\d+)$").find(data)?.groupValues?.get(1)?.toIntOrNull()
         val pageUrl = data.substringBefore("#part=")
 
-        val tokens = fetchTokens(pageUrl)
-        if (tokens.isEmpty()) return false
-
-        val selected: List<Pair<Int, Pair<String, String>>> = if (target != null) {
-            listOfNotNull(tokens.getOrNull(target - 1)?.let { target to it })
-        } else {
-            tokens.mapIndexed { i, t -> (i + 1) to t }
-        }
+        val getlinkUrls = fetchGetlinkUrls(pageUrl)
+        if (getlinkUrls.isEmpty()) return false
 
         var found = false
-        for ((idx, t) in selected) {
+        for ((idx, getlinkUrl) in getlinkUrls.withIndex()) {
+            if (target != null && getlinkUrls.size > 1 && idx != target - 1) continue
             try {
-                // DesiTashan currently emits getlink.php URLs with type=hjs.
-                // Try the worker's player mode first, then the page's HLS.js mode.
-                val meta = listOf("player", "hjs").firstNotNullOfOrNull { mode ->
-                    try {
-                        app.get(
-                            "${playerBase}media_meta.php",
-                            params = mapOf("v" to t.second, "type" to mode),
-                            headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
-                            referer = playerOrigin
-                        ).parsedSafe<MediaMeta>()?.takeIf { !it.source?.file.isNullOrBlank() }
-                    } catch (_: Exception) {
-                        null
+                val response = app.get(
+                    getlinkUrl,
+                    headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                    referer = pageUrl
+                )
+                // getlink.php redirects to a short-lived, signed play.php download URL.
+                val videoUrl = sequenceOf(response.url, response.text)
+                    .mapNotNull { value ->
+                        Regex("""https?://[^"'\\s<>]+/hls/play\\.php\\?[^"'\\s<>]+""")
+                            .find(value.replace("&amp;", "&"))?.value
                     }
-                }
-                val file = meta?.source?.file ?: continue
-                val videoUrl = URI(playerBase).resolve(file).toString()
-                val label = if (tokens.size == 1) "Full Episode" else "Part $idx"
+                    .firstOrNull()
+                    ?: response.url.takeIf { it.contains("/hls/play.php") }
+                    ?: continue
 
                 callback(
-                    newExtractorLink(this.name, "${this.name} $label", videoUrl, ExtractorLinkType.VIDEO) {
-                        this.referer = playerOrigin
+                    newExtractorLink(
+                        this.name,
+                        "${this.name} ${if (getlinkUrls.size == 1) "Full Episode" else "Part ${idx + 1}"}",
+                        videoUrl,
+                        ExtractorLinkType.VIDEO
+                    ) {
+                        this.referer = pageUrl
                         this.quality = Qualities.P720.value
                     }
                 )
                 found = true
-            } catch (e: Exception) {
-                // is part mein dikkat, agla try karo
+            } catch (_: Exception) {
+                // Try the next available part/source.
             }
         }
         return found
+    }
+
+    // Capture the complete getlink.php URL; its response supplies an expiring play.php URL.
+    private suspend fun fetchGetlinkUrls(pageUrl: String): List<String> {
+        fun extract(html: String): List<String> =
+            Regex("""https?://[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""")
+                .findAll(html.replace("&amp;", "&"))
+                .map { it.value.trimEnd(')', ';') }
+                .distinct()
+                .toList()
+
+        try {
+            val direct = extract(app.get(pageUrl, referer = "$mainUrl/").text)
+            if (direct.isNotEmpty()) return direct
+        } catch (_: Exception) { }
+
+        val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
+        if (!cookies.isNullOrBlank()) {
+            val headers = buildMap {
+                put("Cookie", cookies)
+                WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+            }
+            repeat(3) {
+                try {
+                    val found = extract(app.get(pageUrl, headers = headers, referer = "$mainUrl/").text)
+                    if (found.isNotEmpty()) return found
+                } catch (_: Exception) { }
+                Thread.sleep(1000)
+            }
+        }
+
+        val script = """
+            (function poll() {
+                var el = document.getElementById('episode-player');
+                var html = el ? el.innerHTML : document.documentElement.innerHTML;
+                if (html.indexOf('getlink.php') !== -1) {
+                    location.href = 'https://cs-done.invalid/?data=' + encodeURIComponent(html);
+                } else setTimeout(poll, 500);
+            })();
+        """.trimIndent()
+        return try {
+            val resolver = WebViewResolver(
+                interceptUrl = Regex("cs-done\\.invalid"),
+                additionalUrls = listOf(),
+                script = script,
+                timeout = 30_000L
+            )
+            val result = app.get(pageUrl, referer = "$mainUrl/", interceptor = resolver)
+            val encoded = Regex("[?&]data=([^&]+)").find(result.url)?.groupValues?.get(1)
+                ?: return emptyList()
+            extract(URLDecoder.decode(encoded, "UTF-8"))
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     // Episode page se getlink ke tokens nikalta hai. Pehle seedha fetch try karta hai
