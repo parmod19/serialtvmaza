@@ -486,7 +486,7 @@ class MegaPlays : MainAPI() {
                         "https://proxy.megaplays.se/?t=$encodedToken",
                         ExtractorLinkType.M3U8
                     ) {
-                        this.referer = ""
+                        this.referer = embedUrl
                         this.quality = qualityValue
                     }
                 )
@@ -498,7 +498,7 @@ class MegaPlays : MainAPI() {
                         "https://vod.megaplays.se/?t=$encodedToken",
                         ExtractorLinkType.VIDEO
                     ) {
-                        this.referer = ""
+                        this.referer = embedUrl
                         this.quality = qualityValue
                     }
                 )
