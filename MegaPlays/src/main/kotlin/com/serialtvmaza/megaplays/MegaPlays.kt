@@ -369,15 +369,14 @@ class MegaPlays : MainAPI() {
             }
 
             val label = a.text().trim()
-            // Only read a number explicitly attached to "Part".
-            // Broad digit matching can mistake Bigg Boss 20 / episode 88 / date
-            // for the part number and scramble the episode order.
-            val number = Regex(
-                """\bPart\s*(\d+)\b""",
-                RegexOption.IGNORE_CASE
-            ).find(label)?.groupValues?.get(1)?.toIntOrNull()
-                ?: Regex("""part-(\d+)""", RegexOption.IGNORE_CASE)
-                    .find(partUrl)?.groupValues?.get(1)?.toIntOrNull()
+            // The URL slug is authoritative: visible labels can be stale or duplicated.
+            // Example: ...-part-2/ must always be episode 2, regardless of anchor text.
+            val number = Regex("""-part-(\d+)(?:/|$)""", RegexOption.IGNORE_CASE)
+                .find(partUrl)?.groupValues?.get(1)?.toIntOrNull()
+                ?: Regex(
+                    """\bPart\s*(\d+)\b""",
+                    RegexOption.IGNORE_CASE
+                ).find(label)?.groupValues?.get(1)?.toIntOrNull()
 
             if (number != null && partUrl.startsWith(mainUrl)) {
                 episodes[number] = newEpisode(partUrl) {
