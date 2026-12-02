@@ -186,7 +186,7 @@ class DesiTashanProvider : MainAPI() {
         val target = Regex("#part=(\\d+)$").find(data)?.groupValues?.get(1)?.toIntOrNull()
         val pageUrl = data.substringBefore("#part=")
 
-        val getlinkUrls = fetchGetlinkUrls(pageUrl)
+        val getlinkUrls = fetchGetlinkUrls(pageUrl).flatMap { expandPartUrls(it) }
         if (getlinkUrls.isEmpty()) return false
 
         var found = false
@@ -225,6 +225,36 @@ class DesiTashanProvider : MainAPI() {
             }
         }
         return found
+    }
+
+    // A single hjs getlink URL can contain v (part 1), part2, part3...
+    // Resolve each token separately so CloudStream receives every MP4 part.
+    private fun expandPartUrls(url: String): List<String> {
+        return try {
+            val uri = URI(url)
+            val params = (uri.rawQuery ?: return listOf(url)).split("&")
+                .mapNotNull { item ->
+                    val i = item.indexOf("=")
+                    if (i <= 0) null else item.substring(0, i) to item.substring(i + 1)
+                }
+            val tokens = params.filter { (key, value) ->
+                (key == "v" || key.matches(Regex("part\\d+"))) && value.isNotBlank()
+            }
+            if (tokens.size <= 1) return listOf(url)
+
+            tokens.sortedBy { (key, _) ->
+                if (key == "v") 1 else key.removePrefix("part").toIntOrNull() ?: 99
+            }.map { (_, token) ->
+                val retained = params.filterNot { (key, _) ->
+                    key == "v" || key.matches(Regex("part\\d+"))
+                }
+                val query = (listOf("v=$token") + retained.map { (key, value) -> "$key=$value" })
+                    .joinToString("&")
+                URI(uri.scheme, uri.authority, uri.path, query, uri.fragment).toASCIIString()
+            }.distinct()
+        } catch (_: Exception) {
+            listOf(url)
+        }
     }
 
     // Capture the complete getlink.php URL; its response supplies an expiring play.php URL.
