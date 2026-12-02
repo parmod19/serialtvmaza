@@ -250,7 +250,7 @@ class DesiTashanProvider : MainAPI() {
                 }
                 val query = (listOf("v=$token") + retained.map { (key, value) -> "$key=$value" })
                     .joinToString("&")
-                URI(uri.scheme, uri.authority, uri.path, query, uri.fragment).toASCIIString()
+                "${uri.scheme}://${uri.rawAuthority}${uri.rawPath}?$query"
             }.distinct()
         } catch (_: Exception) {
             listOf(url)
