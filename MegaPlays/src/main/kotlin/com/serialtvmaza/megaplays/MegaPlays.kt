@@ -429,7 +429,7 @@ class MegaPlays : MainAPI() {
             }.orEmpty()
 
             val embedCandidates = Regex(
-                """(?:https?:)?//?[^"'\\s<>]*embed\\.php\\?[^"'\\s<>]+|embed\\.php\\?[^"'\\s<>]+"""
+                """embed\.php\?[^"'\s<>]+"""
             ).findAll(pageHtml)
                 .map { it.value.replace("&amp;", "&") }
                 .toList()
