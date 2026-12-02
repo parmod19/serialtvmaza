@@ -5,10 +5,6 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.network.WebViewResolver
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import org.jsoup.nodes.Element
 import java.net.URI
 import java.net.URLDecoder
@@ -112,20 +108,15 @@ class DesiTashanProvider : MainAPI() {
         cards.addAll(first.select("article.card").mapNotNull { it.toCard() })
 
         val base = showUrl.trimEnd('/')
-        // Fetch additional episode pages concurrently instead of waiting for each page in sequence.
-        val extraCards = coroutineScope {
-            (2..minOf(lastPage, maxEpisodePages)).map { p ->
-                async {
-                    try {
-                        app.get("$base/page/$p/", referer = "$mainUrl/").document
-                            .select("article.card").mapNotNull { it.toCard() }
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
-            }.awaitAll().flatten()
+        // Fetch extra pages without adding a coroutine dependency to this plugin.
+        for (p in 2..minOf(lastPage, maxEpisodePages)) {
+            try {
+                cards.addAll(app.get("$base/page/$p/", referer = "$mainUrl/").document
+                    .select("article.card").mapNotNull { it.toCard() })
+            } catch (_: Exception) {
+                // Continue if one archive page is unavailable.
+            }
         }
-        cards.addAll(extraCards)
 
         val unique = cards.distinctBy { it.href }
         val ordered = if (unique.isNotEmpty() && unique.all { it.epNo != null }) {
@@ -249,7 +240,7 @@ class DesiTashanProvider : MainAPI() {
         for (i in 1..3) {
             html = app.get(pageUrl, referer = "$mainUrl/").text
             if (html.contains("getlink.php")) return parseTokens(html)
-            if (!html.contains("stream-access-gate")) delay(1500) else break
+            if (!html.contains("stream-access-gate")) Thread.sleep(1500) else break
         }
 
         if (!html.contains("stream-access-gate")) return emptyList()
@@ -274,7 +265,7 @@ class DesiTashanProvider : MainAPI() {
                 }
                 if (html.contains("getlink.php")) return parseTokens(html)
                 if (!html.contains("stream-access-gate")) return emptyList()
-                delay(750)
+                Thread.sleep(750)
             }
         }
 
