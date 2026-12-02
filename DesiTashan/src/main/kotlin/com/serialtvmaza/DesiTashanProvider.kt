@@ -210,12 +210,20 @@ class DesiTashanProvider : MainAPI() {
         var found = false
         for ((idx, t) in selected) {
             try {
-                val meta = app.get(
-                    "${playerBase}media_meta.php",
-                    params = mapOf("v" to t.second, "type" to "player"),
-                    headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
-                    referer = playerOrigin
-                ).parsedSafe<MediaMeta>()
+                // DesiTashan currently emits getlink.php URLs with type=hjs.
+                // Try the worker's player mode first, then the page's HLS.js mode.
+                val meta = listOf("player", "hjs").firstNotNullOfOrNull { mode ->
+                    try {
+                        app.get(
+                            "${playerBase}media_meta.php",
+                            params = mapOf("v" to t.second, "type" to mode),
+                            headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                            referer = playerOrigin
+                        ).parsedSafe<MediaMeta>()?.takeIf { !it.source?.file.isNullOrBlank() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
                 val file = meta?.source?.file ?: continue
                 val videoUrl = URI(playerBase).resolve(file).toString()
                 val label = if (tokens.size == 1) "Full Episode" else "Part $idx"
