@@ -17,7 +17,6 @@ class MHDPiratesProvider : MainAPI() {
 
     override val mainPage = mainPageOf(
         "$api/recent?page=" to "Recently Added",
-        "$api/trending?page=" to "Trending",
         "$api/shows?page=" to "All Shows"
     )
 
@@ -120,17 +119,14 @@ class MHDPiratesProvider : MainAPI() {
 
         val recentRows = try { fetchAllJson("$api/recent?page=") } catch (e: Exception) { emptyList() }
         val showRows = try { fetchAllJson("$api/shows?page=") } catch (e: Exception) { emptyList() }
-        val trendingRows = try { fetchAllJson("$api/trending?page=") } catch (e: Exception) { emptyList() }
-
         add("Recently Added", rowOf(recentRows + showRows, "show"))
-        add("Trending", rowOf(trendingRows + showRows, "show"))
         add("All Shows", rowOf(showRows, "show"))
 
         for (name in (recentRows + showRows).mapNotNull { it.str("ott_platform") }.distinct().sorted()) {
             add("OTT: $name", rowOf((recentRows + showRows).filter { it.str("ott_platform") == name }, "show"))
         }
 
-        val all = recentRows + showRows + trendingRows
+        val all = recentRows + showRows
         for (name in all.mapNotNull { it.str("language") }.distinct().take(15)) {
             add("Language: $name", rowOf(all.filter { it.str("language") == name }, "auto"))
         }
