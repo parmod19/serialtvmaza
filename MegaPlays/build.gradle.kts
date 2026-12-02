@@ -1,4 +1,4 @@
-version = 3 // Increase on every code change.
+version = 4 // Increase on every code change.
 
 cloudstream {
     description = "Hindi TV serials and reality shows from hindi.megaplays.se"
