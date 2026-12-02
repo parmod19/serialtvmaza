@@ -418,18 +418,21 @@ class MegaPlays : MainAPI() {
                 headers = mapOf("User-Agent" to "Mozilla/5.0")
             ).text
 
-            // Episode pages can include stale embeds for earlier parts.
-            // Collect all embed.php URLs and prefer the last one (active player).
-            val embedCandidates = Regex(
-                """(?:https?:)?//?[^"'\s<>]*embed\.php\?[^"'\s<>]+|embed\.php\?[^"'\s<>]+"""
-            ).findAll(pageHtml)
-                .map { it.value.replace("&amp;", "&") }
-                .toList()
+            // Use the page's actual player iframe, not embed URLs mentioned in
+            // related-part links or hidden markup (which can point at Part 6).
+            val pageDoc = Jsoup.parse(pageHtml, data)
+            val iframeEmbed = pageDoc.select("iframe[src], iframe[data-src]")
+                .mapNotNull { frame ->
+                    (frame.attr("src").ifBlank { frame.attr("data-src") })
+                        .takeIf { it.contains("embed.php", ignoreCase = true) }
+                }
+                .firstOrNull()
 
-            val embedPath = embedCandidates.lastOrNull()
-                ?.trimEnd(')', ';', ',')
-                .orEmpty()
-                .ifBlank { return false }
+            val embedPath = iframeEmbed
+                ?: Regex(
+                    """(?:https?:)?//?[^"'\s<>]*embed\.php\?[^"'\s<>]+|embed\.php\?[^"'\s<>]+"""
+                ).find(pageHtml)?.value?.replace("&amp;", "&")
+                ?: return false
 
             val embedUrl = when {
                 embedPath.startsWith("http") -> embedPath
