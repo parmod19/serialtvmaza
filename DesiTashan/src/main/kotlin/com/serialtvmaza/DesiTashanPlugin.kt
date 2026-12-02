@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import com.lagradost.cloudstream3.plugins.Plugin
+import com.lagradost.cloudstream3.network.WebViewResolver
 
 @com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 class DesiTashanPlugin : Plugin() {
@@ -31,6 +32,7 @@ class DesiTashanPlugin : Plugin() {
             val load = Button(settingsContext).apply { text = "Open episode for verification" }
             val browser = WebView(settingsContext).apply {
                 settings.javaScriptEnabled = true
+                WebViewResolver.webViewUserAgent = settings.userAgentString
                 settings.domStorageEnabled = true
                 settings.loadsImagesAutomatically = true
                 CookieManager.getInstance().setAcceptCookie(true)
