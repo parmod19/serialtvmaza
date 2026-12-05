@@ -1,4 +1,4 @@
-version = 5 // Increase on every code change.
+version = 6 // Increase on every code change.
 
 cloudstream {
     description = "Hindi TV serials from desitv.su (Cloudflare-protected links may require browser verification)"
