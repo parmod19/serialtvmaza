@@ -20,9 +20,13 @@ class DesiTV : MainAPI() {
     private fun extractEpisodes(doc: org.jsoup.nodes.Document): List<SearchResponse> {
         return doc.select("a[href]").mapNotNull { a ->
             val href = a.absUrl("href").substringBefore("#")
-            val host = runCatching { java.net.URI(href).host }.getOrNull()
-            val siteHost = runCatching { java.net.URI(mainUrl).host }.getOrNull()
-            if (host != siteHost || !episodePath.containsMatchIn(href)) {
+            val parsed = runCatching { java.net.URI(href) }.getOrNull()
+                ?: return@mapNotNull null
+            val host = parsed.host?.lowercase().orEmpty()
+            val path = parsed.path.orEmpty()
+            if (!(host == "desitv.su" || host.endsWith(".desitv.su")) ||
+                !episodePath.matches(path)
+            ) {
                 return@mapNotNull null
             }
 
@@ -30,6 +34,7 @@ class DesiTV : MainAPI() {
                 .ifBlank { a.attr("title").trim() }
                 .ifBlank { a.selectFirst("img")?.attr("alt")?.trim().orEmpty() }
                 .ifBlank { a.parent()?.text()?.trim().orEmpty() }
+                .ifBlank { a.parent()?.parent()?.text()?.trim().orEmpty() }
             if (title.isBlank()) return@mapNotNull null
 
             val image = a.selectFirst("img")
