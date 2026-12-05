@@ -1,4 +1,4 @@
-version = 1
+version = 2
 
 cloudstream {
     description = "Hindi TV shows and latest episodes from DangalPlay mirror"
