@@ -85,6 +85,11 @@ class DangalPlayProvider : MainAPI() {
                 val season = seasons.optJSONObject(i) ?: continue
                 val seasonId = season.optString("id")
                 if (seasonId.isBlank()) continue
+                // API season order may not match the actual season number.
+                val seasonTitle = season.optString("title")
+                val seasonNumber = Regex("(?i)(?:season|s)\\s*[-:#]?\\s*(\\d+)")
+                    .find(seasonTitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: (i + 1)
                 val eps = api("/api/seasons/$seasonId/episodes").optJSONArray("episodes") ?: continue
                 for (j in 0 until eps.length()) {
                     val ep = eps.optJSONObject(j) ?: continue
@@ -96,7 +101,7 @@ class DangalPlayProvider : MainAPI() {
                     episodes.add(newEpisode(stream) {
                         this.name = epTitle
                         this.episode = epNum
-                        this.season = i + 1
+                        this.season = seasonNumber
                         this.posterUrl = poster
                         this.description = ep.optString("start_date").takeIf { it.isNotBlank() }
                     })
