@@ -3,7 +3,6 @@ package com.dangalplay
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
 import org.json.JSONObject
-import java.net.URLEncoder
 
 class DangalPlayProvider : MainAPI() {
     override var mainUrl = "http://62.83.131.32:8901"
@@ -13,10 +12,10 @@ class DangalPlayProvider : MainAPI() {
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
-    private fun api(path: String): JSONObject =
+    private suspend fun api(path: String): JSONObject =
         JSONObject(app.get("$mainUrl$path").text)
 
-    private fun shows(): List<JSONObject> {
+    private suspend fun shows(): List<JSONObject> {
         val array = api("/api/shows").optJSONArray("shows") ?: return emptyList()
         return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
@@ -38,14 +37,13 @@ class DangalPlayProvider : MainAPI() {
             val id = show.optString("id")
             val title = show.optString("name")
             if (id.isBlank() || !title.contains(query, ignoreCase = true)) return@mapNotNull null
-            newTvSeriesSearchResponse(title, "show:$id", TvType.TvSeries)
+            newTvSeriesSearchResponse(title, "show|$id", TvType.TvSeries)
         }
     }
 
     override suspend fun load(url: String): LoadResponse {
         if (url.startsWith("episode|")) {
-            val encoded = url.removePrefix("episode|")
-            val fields = encoded.split("|")
+            val fields = url.removePrefix("episode|").split("|")
             val stream = fields.getOrNull(0).orEmpty()
             val title = fields.getOrNull(1).orEmpty().ifBlank { "Episode" }
             val poster = fields.getOrNull(2).orEmpty()
@@ -57,14 +55,14 @@ class DangalPlayProvider : MainAPI() {
         val showId = url.removePrefix("show|")
         val show = shows().firstOrNull { it.optString("id") == showId }
         val title = show?.optString("name")?.takeIf { it.isNotBlank() } ?: "DangalPlay Show"
-        val seasons = api("/api/shows/${showId}/seasons").optJSONArray("seasons")
+        val seasons = api("/api/shows/$showId/seasons").optJSONArray("seasons")
         val episodes = mutableListOf<Episode>()
         if (seasons != null) {
             for (i in 0 until seasons.length()) {
                 val season = seasons.optJSONObject(i) ?: continue
                 val seasonId = season.optString("id")
                 if (seasonId.isBlank()) continue
-                val eps = api("/api/seasons/${seasonId}/episodes").optJSONArray("episodes") ?: continue
+                val eps = api("/api/seasons/$seasonId/episodes").optJSONArray("episodes") ?: continue
                 for (j in 0 until eps.length()) {
                     val ep = eps.optJSONObject(j) ?: continue
                     val stream = ep.optString("hls_url")
@@ -95,7 +93,7 @@ class DangalPlayProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        val stream = if (data.startsWith("http")) data else data
+        val stream = data
         if (!stream.startsWith("http")) return false
         callback(
             newExtractorLink(name, name, stream, ExtractorLinkType.M3U8) {
