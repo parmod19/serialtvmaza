@@ -75,16 +75,6 @@ class DangalPlayProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        if (url.startsWith("episode|")) {
-            val payload = JSONObject(url.removePrefix("episode|"))
-            val stream = payload.optString("stream")
-            val title = payload.optString("title").ifBlank { "Episode" }
-            val poster = payload.optString("poster")
-            return newMovieLoadResponse(title, url, TvType.Movie, url) {
-                this.posterUrl = poster
-            }
-        }
-
         val showId = url.substringBefore("?").trimEnd('/').substringAfterLast("/")
         val show = shows().firstOrNull { it.optString("id") == showId }
         val title = show?.optString("name")?.takeIf { it.isNotBlank() } ?: "DangalPlay Show"
@@ -103,21 +93,7 @@ class DangalPlayProvider : MainAPI() {
                     val epTitle = ep.optString("title").ifBlank { "Episode ${ep.optInt("ep_num")}" }
                     val poster = ep.optString("thumbnail")
                     val epNum = ep.optInt("ep_num", j + 1)
-                    val permalink = ep.optString("permalink").takeIf { it.isNotBlank() }
-                    val episodeReferer = when {
-                        permalink == null -> mainUrl
-                        permalink.startsWith("http", ignoreCase = true) -> permalink
-                        permalink.startsWith("/") -> "$mainUrl$permalink"
-                        else -> "$mainUrl/$permalink"
-                    }
-                    val data = "episode|" + JSONObject()
-                        .put("stream", stream)
-                        .put("title", epTitle)
-                        .put("poster", poster)
-                        .put("episode", epNum)
-                        .put("referer", episodeReferer)
-                        .toString()
-                    episodes.add(newEpisode(data) {
+                    episodes.add(newEpisode(stream) {
                         this.name = epTitle
                         this.episode = epNum
                         this.season = i + 1
@@ -138,16 +114,12 @@ class DangalPlayProvider : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        if (!data.startsWith("episode|")) return false
-        val payload = runCatching { JSONObject(data.removePrefix("episode|")) }.getOrNull()
-            ?: return false
-        val stream = payload.optString("stream")
-        if (!stream.startsWith("http")) return false
-        val pageReferer = payload.optString("referer").ifBlank { mainUrl }
+        val stream = data.substringBefore("|")
+        if (!stream.startsWith("http", ignoreCase = true)) return false
         callback(
             newExtractorLink(name, name, stream, ExtractorLinkType.M3U8) {
                 this.quality = Qualities.Unknown.value
-                this.referer = pageReferer
+                this.referer = mainUrl
                 this.headers = mapOf(
                     "User-Agent" to USER_AGENT,
                     "Origin" to mainUrl,
