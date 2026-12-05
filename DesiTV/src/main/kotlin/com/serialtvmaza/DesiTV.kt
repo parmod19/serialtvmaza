@@ -10,38 +10,45 @@ class DesiTV : MainAPI() {
     override var lang = "hi"
     override val supportedTypes = setOf(TvType.TvSeries)
 
-    private fun org.jsoup.nodes.Element.firstText(vararg selectors: String): String? =
-        selectors.firstNotNullOfOrNull { selectFirst(it)?.text()?.trim()?.takeIf(String::isNotBlank) }
+    private val episodePath = Regex("/[^/]+/[a-f0-9]{16}/?$", RegexOption.IGNORE_CASE)
+
+    private fun extractEpisodes(doc: org.jsoup.nodes.Document): List<SearchResponse> {
+        return doc.select("a[href]").mapNotNull { a ->
+            val href = a.absUrl("href")
+            if (!href.startsWith(mainUrl) || !episodePath.containsMatchIn(href)) {
+                return@mapNotNull null
+            }
+
+            val title = a.text().trim()
+                .ifBlank { a.attr("title").trim() }
+                .ifBlank { a.selectFirst("img")?.attr("alt")?.trim().orEmpty() }
+            if (title.isBlank()) return@mapNotNull null
+
+            val image = (a.selectFirst("img") ?: a.parent()?.selectFirst("img"))
+            val poster = image?.let {
+                it.absUrl("src").ifBlank { it.absUrl("data-src") }
+            }?.takeIf { it.startsWith("http") }
+
+            newTvSeriesSearchResponse(title, href, TvType.TvSeries) {
+                posterUrl = poster
+            }
+        }.distinctBy { it.url }
+    }
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
-        val doc = app.get(mainUrl + "/page/" + page + "/").document
-        val items = doc.select("article, .post, .movie-item, .item").mapNotNull { card ->
-            val a = card.selectFirst("a[href]") ?: return@mapNotNull null
-            val href = a.absUrl("href")
-            val title = card.firstText("h2", "h3", ".title", "img[alt]") ?: a.text().trim()
-            if (href.isBlank() || title.isBlank()) return@mapNotNull null
-            newTvSeriesSearchResponse(title, href, TvType.TvSeries) {
-                posterUrl = card.selectFirst("img")?.let {
-                    it.absUrl("src").ifBlank { it.absUrl("data-src") }
-                }
-            }
-        }
-        return newHomePageResponse(listOf(HomePageList("Latest", items)), hasNext = items.isNotEmpty())
+        val pageUrl = if (page <= 1) mainUrl else "$mainUrl/page/$page/"
+        val doc = app.get(pageUrl).document
+        val items = extractEpisodes(doc)
+        return newHomePageResponse(
+            listOf(HomePageList("Latest Episodes", items)),
+            hasNext = doc.select("a[href]").any { it.absUrl("href").contains("/page/${page + 1}/") }
+        )
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val doc = app.get(mainUrl + "/?s=" + query.replace(" ", "+")).document
-        return doc.select("article, .post, .movie-item, .item").mapNotNull { card ->
-            val a = card.selectFirst("a[href]") ?: return@mapNotNull null
-            val href = a.absUrl("href")
-            val title = card.firstText("h2", "h3", ".title", "img[alt]") ?: a.text().trim()
-            if (href.isBlank() || title.isBlank()) return@mapNotNull null
-            newTvSeriesSearchResponse(title, href, TvType.TvSeries) {
-                posterUrl = card.selectFirst("img")?.let {
-                    it.absUrl("src").ifBlank { it.absUrl("data-src") }
-                }
-            }
-        }
+        val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+        val doc = app.get("$mainUrl/?s=$encoded").document
+        return extractEpisodes(doc)
     }
 
     override suspend fun load(url: String): LoadResponse? {
@@ -66,7 +73,7 @@ class DesiTV : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        // No Turnstile solving or bypass: only inspect media exposed to this HTTP session.
+        // Turnstile is interactive; only inspect media exposed to this HTTP session.
         val doc = app.get(data).document
         val candidates = linkedSetOf<String>()
         doc.select("video[src], video source[src], source[src], iframe[src]").forEach {
