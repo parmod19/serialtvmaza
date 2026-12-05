@@ -89,10 +89,15 @@ class DesiTV : MainAPI() {
                 }
             }
         candidates.filter { it.contains(".m3u8") || it.contains(".mp4") }.forEach { media ->
-            callback(ExtractorLink(
-                source = name, name = name, url = media, referer = data,
-                quality = Qualities.Unknown, isM3u8 = media.contains(".m3u8")
-            ))
+            callback(
+                newExtractorLink(
+                    name, name, media,
+                    if (media.contains(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                ) {
+                    this.referer = data
+                    this.quality = Qualities.Unknown.value
+                }
+            )
         }
         return candidates.any { it.contains(".m3u8") || it.contains(".mp4") }
     }
