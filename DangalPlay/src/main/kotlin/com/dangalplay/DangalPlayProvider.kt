@@ -87,7 +87,7 @@ class DangalPlayProvider : MainAPI() {
                 if (seasonId.isBlank()) continue
                 // API season order may not match the actual season number.
                 val seasonTitle = season.optString("title")
-                val seasonNumber = Regex("(?i)(?:season|s)\\s*[-:#]?\\s*(\\d+)")
+                val seasonNumber = Regex("(\\d+)")
                     .find(seasonTitle)?.groupValues?.getOrNull(1)?.toIntOrNull()
                     ?: (i + 1)
                 val eps = api("/api/seasons/$seasonId/episodes").optJSONArray("episodes") ?: continue
