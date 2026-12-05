@@ -51,9 +51,12 @@ class DesiTV : MainAPI() {
             ?: doc.selectFirst("h1")?.text()?.trim()
             ?: return null
         val poster = doc.selectFirst("meta[property=og:image]")?.attr("content")
-        return newTvSeriesLoadResponse(title, url, TvType.TvSeries) {
+        val episode = newEpisode(url) {
+            name = title
             posterUrl = poster
-            addEpisode(DubStatus.Subbed, Episode(url, name = title, posterUrl = poster))
+        }
+        return newTvSeriesLoadResponse(title, url, TvType.TvSeries, listOf(episode)) {
+            posterUrl = poster
         }
     }
 
