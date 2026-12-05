@@ -43,9 +43,8 @@ class DangalPlayProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val parts = url.split(":")
-        if (parts.firstOrNull() == "episode") {
-            val encoded = parts.getOrNull(1).orEmpty()
+        if (url.startsWith("episode|")) {
+            val encoded = url.removePrefix("episode|")
             val fields = encoded.split("|")
             val stream = fields.getOrNull(0).orEmpty()
             val title = fields.getOrNull(1).orEmpty().ifBlank { "Episode" }
@@ -55,7 +54,7 @@ class DangalPlayProvider : MainAPI() {
             }
         }
 
-        val showId = parts.getOrNull(1) ?: url.removePrefix("show:")
+        val showId = url.removePrefix("show|")
         val show = shows().firstOrNull { it.optString("id") == showId }
         val title = show?.optString("name")?.takeIf { it.isNotBlank() } ?: "DangalPlay Show"
         val seasons = api("/api/shows/${showId}/seasons").optJSONArray("seasons")
@@ -73,7 +72,7 @@ class DangalPlayProvider : MainAPI() {
                     val epTitle = ep.optString("title").ifBlank { "Episode ${ep.optInt("ep_num")}" }
                     val poster = ep.optString("thumbnail")
                     val epNum = ep.optInt("ep_num", j + 1)
-                    val data = "episode:" + listOf(stream, epTitle, poster, epNum.toString())
+                    val data = "episode|" + listOf(stream, epTitle, poster, epNum.toString())
                         .joinToString("|")
                     episodes.add(newEpisode(data) {
                         this.name = epTitle
