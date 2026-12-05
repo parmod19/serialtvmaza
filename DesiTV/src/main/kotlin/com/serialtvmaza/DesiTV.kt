@@ -11,20 +11,30 @@ class DesiTV : MainAPI() {
     override val supportedTypes = setOf(TvType.TvSeries)
 
     private val episodePath = Regex("/[^/]+/[a-f0-9]{16}/?$", RegexOption.IGNORE_CASE)
+    private val siteHeaders = mapOf(
+        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language" to "en-US,en;q=0.9,hi;q=0.8"
+    )
 
     private fun extractEpisodes(doc: org.jsoup.nodes.Document): List<SearchResponse> {
         return doc.select("a[href]").mapNotNull { a ->
-            val href = a.absUrl("href")
-            if (!href.startsWith(mainUrl) || !episodePath.containsMatchIn(href)) {
+            val href = a.absUrl("href").substringBefore("#")
+            val host = runCatching { java.net.URI(href).host }.getOrNull()
+            val siteHost = runCatching { java.net.URI(mainUrl).host }.getOrNull()
+            if (host != siteHost || !episodePath.containsMatchIn(href)) {
                 return@mapNotNull null
             }
 
             val title = a.text().trim()
                 .ifBlank { a.attr("title").trim() }
                 .ifBlank { a.selectFirst("img")?.attr("alt")?.trim().orEmpty() }
+                .ifBlank { a.parent()?.text()?.trim().orEmpty() }
             if (title.isBlank()) return@mapNotNull null
 
-            val image = (a.selectFirst("img") ?: a.parent()?.selectFirst("img"))
+            val image = a.selectFirst("img")
+                ?: a.parent()?.selectFirst("img")
+                ?: a.parent()?.parent()?.selectFirst("img")
             val poster = image?.let {
                 it.absUrl("src").ifBlank { it.absUrl("data-src") }
             }?.takeIf { it.startsWith("http") }
@@ -37,22 +47,24 @@ class DesiTV : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         val pageUrl = if (page <= 1) mainUrl else "$mainUrl/page/$page/"
-        val doc = app.get(pageUrl).document
+        val doc = app.get(pageUrl, headers = siteHeaders).document
         val items = extractEpisodes(doc)
         return newHomePageResponse(
             listOf(HomePageList("Latest Episodes", items)),
-            hasNext = doc.select("a[href]").any { it.absUrl("href").contains("/page/${page + 1}/") }
+            hasNext = doc.select("a[href]").any {
+                it.absUrl("href").contains("/page/${page + 1}/")
+            }
         )
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-        val doc = app.get("$mainUrl/?s=$encoded").document
+        val doc = app.get("$mainUrl/?s=$encoded", headers = siteHeaders).document
         return extractEpisodes(doc)
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val doc = app.get(url).document
+        val doc = app.get(url, headers = siteHeaders).document
         val title = doc.selectFirst("meta[property=og:title]")?.attr("content")
             ?.substringBefore(" - ")?.trim()
             ?: doc.selectFirst("h1")?.text()?.trim()
@@ -73,8 +85,7 @@ class DesiTV : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        // Turnstile is interactive; only inspect media exposed to this HTTP session.
-        val doc = app.get(data).document
+        val doc = app.get(data, headers = siteHeaders).document
         val candidates = linkedSetOf<String>()
         doc.select("video[src], video source[src], source[src], iframe[src]").forEach {
             val value = it.absUrl("src")
@@ -84,7 +95,7 @@ class DesiTV : MainAPI() {
             .filter { it.contains("getlink.php") || it.contains("/hls/play.php") }
             .forEach { launchUrl ->
                 runCatching {
-                    val response = app.get(launchUrl, referer = data)
+                    val response = app.get(launchUrl, referer = data, headers = siteHeaders)
                     response.document.select("video[src], video source[src], source[src]").forEach {
                         val value = it.absUrl("src")
                         if (value.startsWith("http")) candidates.add(value)
