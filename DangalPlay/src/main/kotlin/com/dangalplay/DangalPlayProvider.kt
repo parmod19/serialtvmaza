@@ -46,28 +46,32 @@ class DangalPlayProvider : MainAPI() {
         return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
     }
 
+    private suspend fun showResponses(query: String? = null): List<SearchResponse> {
+        val results = mutableListOf<SearchResponse>()
+        for (show in shows()) {
+            val id = show.optString("id")
+            val title = show.optString("name")
+            if (id.isBlank() || title.isBlank()) continue
+            if (query != null && !title.contains(query, ignoreCase = true)) continue
+
+            // Resolve artwork in the suspend function body, not inside mapNotNull's non-suspend lambda.
+            val poster = showPoster(show)
+            results.add(
+                newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
+                    this.posterUrl = poster
+                }
+            )
+        }
+        return results
+    }
+
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
-        val results = shows().mapNotNull { show ->
-            val id = show.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val title = show.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val poster = showPoster(show)
-            newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
-                this.posterUrl = poster
-            }
-        }
-        return newHomePageResponse(request.name, results, false)
+        return newHomePageResponse(request.name, showResponses(), false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        return shows().mapNotNull { show ->
-            val id = show.optString("id")
-            val title = show.optString("name")
-            if (id.isBlank() || !title.contains(query, ignoreCase = true)) return@mapNotNull null
-            newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
-                this.posterUrl = showPoster(show)
-            }
-        }
+        return showResponses(query)
     }
 
     override suspend fun load(url: String): LoadResponse {
