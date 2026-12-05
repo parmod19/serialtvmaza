@@ -12,8 +12,22 @@ class DangalPlayProvider : MainAPI() {
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.TvSeries, TvType.Movie)
 
-    private suspend fun api(path: String): JSONObject =
-        JSONObject(app.get("$mainUrl$path").text)
+    private suspend fun api(path: String): JSONObject {
+        val response = app.get("$mainUrl$path")
+        val body = response.text
+        return try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw Exception("DangalPlay API returned non-JSON for $path (HTTP ${response.code}): ${body.take(160)}", e)
+        }
+    }
+
+    private fun showPoster(show: JSONObject): String? {
+        val keys = listOf("poster", "poster_url", "posterUrl", "thumbnail", "image", "image_url", "cover")
+        return keys.firstNotNullOfOrNull { key ->
+            show.optString(key).takeIf { it.startsWith("http", ignoreCase = true) }
+        }
+    }
 
     private suspend fun shows(): List<JSONObject> {
         val array = api("/api/shows").optJSONArray("shows") ?: return emptyList()
@@ -25,8 +39,8 @@ class DangalPlayProvider : MainAPI() {
         val results = shows().mapNotNull { show ->
             val id = show.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = show.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            newTvSeriesSearchResponse(title, "show|$id", TvType.TvSeries) {
-                this.posterUrl = null
+            newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
+                this.posterUrl = showPoster(show)
             }
         }
         return newHomePageResponse(request.name, results, false)
@@ -37,7 +51,9 @@ class DangalPlayProvider : MainAPI() {
             val id = show.optString("id")
             val title = show.optString("name")
             if (id.isBlank() || !title.contains(query, ignoreCase = true)) return@mapNotNull null
-            newTvSeriesSearchResponse(title, "show|$id", TvType.TvSeries)
+            newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
+                this.posterUrl = showPoster(show)
+            }
         }
     }
 
@@ -52,7 +68,7 @@ class DangalPlayProvider : MainAPI() {
             }
         }
 
-        val showId = url.removePrefix("show|")
+        val showId = url.substringBefore("?").trimEnd('/').substringAfterLast("/")
         val show = shows().firstOrNull { it.optString("id") == showId }
         val title = show?.optString("name")?.takeIf { it.isNotBlank() } ?: "DangalPlay Show"
         val seasons = api("/api/shows/$showId/seasons").optJSONArray("seasons")
