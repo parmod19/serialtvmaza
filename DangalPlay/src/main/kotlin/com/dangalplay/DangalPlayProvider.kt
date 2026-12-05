@@ -26,7 +26,7 @@ class DangalPlayProvider : MainAPI() {
         val results = shows().mapNotNull { show ->
             val id = show.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = show.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            newTvSeriesSearchResponse(title, "show:$id", TvType.TvSeries) {
+            newTvSeriesSearchResponse(title, "show|$id", TvType.TvSeries) {
                 this.posterUrl = null
             }
         }
