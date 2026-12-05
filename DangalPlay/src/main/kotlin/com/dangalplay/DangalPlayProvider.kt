@@ -22,11 +22,23 @@ class DangalPlayProvider : MainAPI() {
         }
     }
 
-    private fun showPoster(show: JSONObject): String? {
+    private suspend fun showPoster(show: JSONObject): String? {
         val keys = listOf("poster", "poster_url", "posterUrl", "thumbnail", "image", "image_url", "cover")
-        return keys.firstNotNullOfOrNull { key ->
+        val direct = keys.firstNotNullOfOrNull { key ->
             show.optString(key).takeIf { it.startsWith("http", ignoreCase = true) }
         }
+        if (direct != null) return direct
+
+        // The show list may not include artwork; use the first episode thumbnail instead.
+        return runCatching {
+            val showId = show.optString("id")
+            val seasons = api("/api/shows/$showId/seasons").optJSONArray("seasons")
+            val firstSeasonId = seasons?.optJSONObject(0)?.optString("id").orEmpty()
+            if (firstSeasonId.isBlank()) return@runCatching null
+            val episodes = api("/api/seasons/$firstSeasonId/episodes").optJSONArray("episodes")
+            episodes?.optJSONObject(0)?.optString("thumbnail")
+                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+        }.getOrNull()
     }
 
     private suspend fun shows(): List<JSONObject> {
@@ -39,8 +51,9 @@ class DangalPlayProvider : MainAPI() {
         val results = shows().mapNotNull { show ->
             val id = show.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = show.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val poster = showPoster(show)
             newTvSeriesSearchResponse(title, "$mainUrl/show/$id", TvType.TvSeries) {
-                this.posterUrl = showPoster(show)
+                this.posterUrl = poster
             }
         }
         return newHomePageResponse(request.name, results, false)
