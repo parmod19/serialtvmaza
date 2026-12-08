@@ -107,23 +107,61 @@ class AvengersIPTV : MainAPI() {
         }
     }
 
+    private fun collectPlayableUrls(value: Any?, output: MutableSet<String>, depth: Int = 0) {
+        if (value == null || depth > 10) return
+        when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) collectPlayableUrls(value.opt(keys.next()), output, depth + 1)
+            }
+            is JSONArray -> {
+                for (i in 0 until value.length()) collectPlayableUrls(value.opt(i), output, depth + 1)
+            }
+            is String -> {
+                val candidate = value.trim().replace("\\u0026", "&")
+                if (candidate.startsWith("http", true) &&
+                    (candidate.contains(".m3u8", true) || candidate.contains(".mp4", true)) &&
+                    !candidate.contains("/drmproxy/", true) &&
+                    !candidate.contains(".m4s", true) &&
+                    !candidate.contains("license", true)
+                ) output.add(candidate)
+            }
+        }
+    }
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        // Only accept ordinary, directly playable media URLs. Do not unwrap DRM proxy,
-        // encrypted segment, or license endpoints.
-        val doc = app.get(data.substringBefore("#"), headers = headers).document
+        // The watch-room fragment carries the selected content_id. Ask the site's
+        // playback endpoint for a normal stream URL; never unwrap DRM proxy segments.
+        val contentId = Regex("(?:#|[?&]content_id=)([A-Za-z0-9_-]+)")
+            .find(data)?.groupValues?.getOrNull(1)
+        val playUrl = if (data.contains("/play?")) data.substringBefore("#")
+            else if (!contentId.isNullOrBlank()) "$watchPage/play?content_id=$contentId"
+            else return false
+
+        val response = app.get(playUrl, headers = headers)
         val media = linkedSetOf<String>()
-        doc.select("video[src], video source[src], source[src]").forEach { node ->
-            val candidate = node.absUrl("src")
-            if ((candidate.contains(".m3u8", true) || candidate.contains(".mp4", true)) &&
-                !candidate.contains("/drmproxy/", true) &&
-                !candidate.contains(".m4s", true)
-            ) media.add(candidate)
+        val body = response.text
+        val json = runCatching { JSONTokener(body).nextValue() }.getOrNull()
+        collectPlayableUrls(json, media)
+
+        // Some deployments return a player document instead of JSON.
+        if (media.isEmpty()) {
+            val doc = Jsoup.parse(body, playUrl)
+            doc.select("video[src], video source[src], source[src]").forEach { node ->
+                val candidate = node.absUrl("src")
+                if ((candidate.contains(".m3u8", true) || candidate.contains(".mp4", true)) &&
+                    !candidate.contains("/drmproxy/", true) &&
+                    !candidate.contains(".m4s", true) &&
+                    !candidate.contains("license", true)
+                ) media.add(candidate)
+            }
         }
+
         media.forEach { stream ->
             callback(newExtractorLink(
                 name, name, stream,
