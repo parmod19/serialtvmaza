@@ -8,7 +8,7 @@ import org.json.JSONTokener
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
-class AvengersIPTV : MainAPI() {
+class AvengersIPTV(private val savedShows: () -> List<Pair<String, String>> = { emptyList() }) : MainAPI() {
     override var mainUrl = "https://bb.avengersiptv.online"
     override var name = "Avengers IPTV"
     override var lang = "hi"
@@ -112,8 +112,14 @@ class AvengersIPTV : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
-        val channelList = HomePageList("Live Channels", channelSearchResults())
-        return newHomePageResponse(listOf(channelList), false)
+        val savedList = savedShows().map { (title, id) ->
+            newTvSeriesSearchResponse(title, "$watchPage/series?content_id=$id", TvType.TvSeries)
+        }
+        val lists = buildList {
+            if (savedList.isNotEmpty()) add(HomePageList("Saved Shows", savedList))
+            add(HomePageList("Live Channels", channelSearchResults()))
+        }
+        return newHomePageResponse(lists, false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
