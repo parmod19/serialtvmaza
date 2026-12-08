@@ -16,7 +16,6 @@ class AvengersIPTV : MainAPI() {
     override val hasDownloadSupport = false
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
-    // The site exposes its catalogue search below the watch room URL.
     private val watchRoom = "TKD1UiCGgtAnrOBF"
     private val watchPage get() = "$mainUrl/watch/$watchRoom"
     private val headers = mapOf(
@@ -29,37 +28,31 @@ class AvengersIPTV : MainAPI() {
         for (key in keys) {
             val value = opt(key)
             if (value is String && value.isNotBlank() && value != "null") return value.trim()
-            if (value is Number && value.toString().isNotBlank()) return value.toString()
+            if (value is Number) return value.toString()
         }
         return null
     }
 
-    private fun JSONObject.firstImage(): String? =
-        firstText("poster", "poster_url", "posterUrl", "thumbnail", "thumb", "image", "image_url", "cover", "artwork")
-            ?.let { value ->
-                when {
-                    value.startsWith("//") -> "https:$value"
-                    value.startsWith("/") -> "$mainUrl$value"
-                    value.startsWith("http", true) -> value
-                    else -> null
-                }
+    private fun JSONObject.image(vararg keys: String): String? =
+        firstText(*keys)?.let { value ->
+            when {
+                value.startsWith("//") -> "https:$value"
+                value.startsWith("/") -> "$mainUrl$value"
+                value.startsWith("http", true) -> value
+                else -> null
             }
+        }
 
     private fun collectItems(value: Any?, output: MutableList<JSONObject>, depth: Int = 0) {
         if (value == null || depth > 8) return
         when (value) {
             is JSONObject -> {
                 val title = value.firstText("title", "name", "show_name", "content_name", "program_name")
-                val id = value.firstText("id", "content_id", "stream_id", "video_id", "item_id")
+                val id = value.firstText("content_id", "id", "stream_id", "video_id", "item_id")
                 val explicitUrl = value.firstText("url", "link", "watch_url", "href", "permalink")
-                if (!title.isNullOrBlank() && (!id.isNullOrBlank() || !explicitUrl.isNullOrBlank())) {
-                    output.add(value)
-                }
+                if (!title.isNullOrBlank() && (!id.isNullOrBlank() || !explicitUrl.isNullOrBlank())) output.add(value)
                 val keys = value.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    collectItems(value.opt(key), output, depth + 1)
-                }
+                while (keys.hasNext()) collectItems(value.opt(keys.next()), output, depth + 1)
             }
             is JSONArray -> for (i in 0 until value.length()) collectItems(value.opt(i), output, depth + 1)
         }
@@ -72,17 +65,26 @@ class AvengersIPTV : MainAPI() {
         return objects.mapNotNull { item ->
             val title = item.firstText("title", "name", "show_name", "content_name", "program_name")
                 ?: return@mapNotNull null
-            val id = item.firstText("id", "content_id", "stream_id", "video_id", "item_id")
+            val id = item.firstText("content_id", "id", "stream_id", "video_id", "item_id")
             val rawUrl = item.firstText("url", "link", "watch_url", "href", "permalink")
+            val kind = item.firstText("series_kind", "content_type", "type").orEmpty()
+            val isSeries = kind.contains("serial", true) || kind.contains("series", true)
             val resultUrl = when {
                 !rawUrl.isNullOrBlank() && rawUrl.startsWith("http", true) -> rawUrl
                 !rawUrl.isNullOrBlank() && rawUrl.startsWith("/") -> "$mainUrl$rawUrl"
+                !id.isNullOrBlank() && isSeries -> "$watchPage/series?content_id=$id"
                 !id.isNullOrBlank() -> "$watchPage#$id"
                 else -> return@mapNotNull null
             }
-            val poster = item.firstImage()
-            newMovieSearchResponse(title, resultUrl, TvType.Movie) {
-                this.posterUrl = poster
+            val poster = item.image("logo", "poster", "poster_url", "posterUrl", "thumbnail", "thumb", "image", "image_url", "cover", "artwork")
+            if (isSeries) {
+                newTvSeriesSearchResponse(title, resultUrl, TvType.TvSeries) {
+                    this.posterUrl = poster
+                }
+            } else {
+                newMovieSearchResponse(title, resultUrl, TvType.Movie) {
+                    this.posterUrl = poster
+                }
             }
         }.distinctBy { it.url }
     }
@@ -95,6 +97,39 @@ class AvengersIPTV : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse? {
+        if (url.contains("/series?")) {
+            val response = app.get(url, headers = headers)
+            val root = runCatching { JSONTokener(response.text).nextValue() as? JSONObject }.getOrNull()
+                ?: return null
+            val title = root.firstText("title", "program_name", "name") ?: "Avengers IPTV Series"
+            val poster = root.image("logo", "poster", "poster_url", "image")
+            val eps = root.optJSONArray("episodes") ?: JSONArray()
+            val episodes = mutableListOf<Episode>()
+            for (i in 0 until eps.length()) {
+                val ep = eps.optJSONObject(i) ?: continue
+                val id = ep.firstText("content_id", "id") ?: continue
+                val epTitle = ep.firstText("title", "name") ?: "Episode ${i + 1}"
+                val epPoster = ep.image("logo", "thumbnail", "poster", "image") ?: poster
+                val epNo = ep.optInt("episode_no", i + 1)
+                val seasonNo = ep.optInt("season_no", 1)
+                val details = listOfNotNull(
+                    ep.firstText("air_date"),
+                    ep.firstText("duration"),
+                    ep.firstText("description")
+                ).joinToString(" • ").ifBlank { null }
+                episodes.add(newEpisode("$watchPage/play?content_id=$id") {
+                    this.name = epTitle
+                    this.episode = epNo
+                    this.season = seasonNo
+                    this.posterUrl = epPoster
+                    this.description = details
+                })
+            }
+            return newTvSeriesLoadResponse(title, url, TvType.TvSeries, episodes) {
+                this.posterUrl = poster
+            }
+        }
+
         val response = app.get(url.substringBefore("#"), headers = headers)
         val doc = response.document
         val title = doc.selectFirst("meta[property=og:title]")?.attr("content")
@@ -114,9 +149,7 @@ class AvengersIPTV : MainAPI() {
                 val keys = value.keys()
                 while (keys.hasNext()) collectPlayableUrls(value.opt(keys.next()), output, depth + 1)
             }
-            is JSONArray -> {
-                for (i in 0 until value.length()) collectPlayableUrls(value.opt(i), output, depth + 1)
-            }
+            is JSONArray -> for (i in 0 until value.length()) collectPlayableUrls(value.opt(i), output, depth + 1)
             is String -> {
                 val candidate = value.trim().replace("\\u0026", "&")
                 if (candidate.startsWith("http", true) &&
@@ -135,13 +168,11 @@ class AvengersIPTV : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit
     ): Boolean {
-        // The watch-room fragment carries the selected content_id. Ask the site's
-        // playback endpoint for a normal stream URL; never unwrap DRM proxy segments.
-        val contentId = Regex("(?:#|[?&]content_id=)([A-Za-z0-9_-]+)")
-            .find(data)?.groupValues?.getOrNull(1)
-        val playUrl = if (data.contains("/play?")) data.substringBefore("#")
-            else if (!contentId.isNullOrBlank()) "$watchPage/play?content_id=$contentId"
-            else return false
+        val playUrl = if (data.contains("/play?")) data.substringBefore("#") else {
+            val contentId = Regex("(?:#|[?&]content_id=)([A-Za-z0-9_-]+)")
+                .find(data)?.groupValues?.getOrNull(1) ?: return false
+            "$watchPage/play?content_id=$contentId"
+        }
 
         val response = app.get(playUrl, headers = headers)
         val media = linkedSetOf<String>()
@@ -149,7 +180,6 @@ class AvengersIPTV : MainAPI() {
         val json = runCatching { JSONTokener(body).nextValue() }.getOrNull()
         collectPlayableUrls(json, media)
 
-        // Some deployments return a player document instead of JSON.
         if (media.isEmpty()) {
             val doc = Jsoup.parse(body, playUrl)
             doc.select("video[src], video source[src], source[src]").forEach { node ->
