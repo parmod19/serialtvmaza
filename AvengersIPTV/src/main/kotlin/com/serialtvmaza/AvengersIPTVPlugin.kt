@@ -1,6 +1,8 @@
 package com.serialtvmaza
 
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -39,7 +41,14 @@ class AvengersIPTVPlugin : Plugin() {
     }
 
     override fun load(context: Context) {
-        registerMainAPI(AvengersIPTV { readSaved(context) })
+        registerMainAPI(AvengersIPTV(
+            savedShows = { readSaved(context) },
+            copyContentId = { id ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Content ID", id))
+                Toast.makeText(context, "Content ID copied: $id", Toast.LENGTH_SHORT).show()
+            }
+        ))
         openSettings = { settingsContext ->
             val current = readSaved(settingsContext)
             val labels = current.map { "${it.first}  (ID: ${it.second})" }.toTypedArray()
