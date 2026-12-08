@@ -8,7 +8,10 @@ import org.json.JSONTokener
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
-class AvengersIPTV(private val savedShows: () -> List<Pair<String, String>> = { emptyList() }) : MainAPI() {
+class AvengersIPTV(
+    private val savedShows: () -> List<Pair<String, String>> = { emptyList() },
+    private val copyContentId: (String) -> Unit = {}
+) : MainAPI() {
     override var mainUrl = "https://bb.avengersiptv.online"
     override var name = "Avengers IPTV"
     override var lang = "hi"
@@ -131,6 +134,7 @@ class AvengersIPTV(private val savedShows: () -> List<Pair<String, String>> = { 
 
     override suspend fun load(url: String): LoadResponse? {
         if (url.contains("/series?")) {
+            Regex("[?&]content_id=([A-Za-z0-9_-]+)").find(url)?.groupValues?.getOrNull(1)?.let(copyContentId)
             val response = app.get(url, headers = headers)
             val root = runCatching { JSONTokener(response.text).nextValue() as? JSONObject }.getOrNull()
                 ?: return null
