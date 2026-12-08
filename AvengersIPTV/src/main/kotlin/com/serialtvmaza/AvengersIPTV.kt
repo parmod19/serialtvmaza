@@ -13,7 +13,7 @@ class AvengersIPTV : MainAPI() {
     override var name = "Avengers IPTV"
     override var lang = "hi"
     override val hasMainPage = false
-    override val hasDownloadSupport = false
+    override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
     private val watchRoom = "TKD1UiCGgtAnrOBF"
