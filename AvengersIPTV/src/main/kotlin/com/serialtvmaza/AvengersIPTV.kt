@@ -17,6 +17,27 @@ class AvengersIPTV : MainAPI() {
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
     private val watchRoom = "9iSNEukMrtB4CaeA"
+
+    private data class Channel(val name: String, val id: String, val logo: String)
+
+    private val channels = listOf(
+        Channel("Hindi", "1271698275", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/2939/1793789292939-t"),
+        Channel("Kannada", "1271698294", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/374/1788795320374-t"),
+        Channel("Malayalam", "1271698284", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/5711/1789027865711-t"),
+        Channel("Telugu", "1271698292", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/4962/1794426494962-t"),
+        Channel("Bengali", "1271693777", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/3868/1788798303868-t"),
+        Channel("Tamil", "1271698289", "https://img10.hotstar.com/image/upload/f_auto,q_90,w_384/sources/r1/cms/prod/8143/1789158098143-t")
+    )
+
+    private fun channelSearchResults(): List<SearchResponse> = channels.map { channel ->
+        newMovieSearchResponse(
+            "${channel.name} Live",
+            "$watchPage#${channel.id}",
+            TvType.Movie
+        ) {
+            this.posterUrl = channel.logo
+        }
+    }
     private val watchPage get() = "$mainUrl/watch/$watchRoom"
     private val headers = mapOf(
         "User-Agent" to USER_AGENT,
@@ -91,8 +112,8 @@ class AvengersIPTV : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
-        // The API rejects empty q= requests with HTTP 400; discovery is via search.
-        return newHomePageResponse(request.name, emptyList(), false)
+        val channelList = HomePageList("Live Channels", channelSearchResults())
+        return newHomePageResponse(listOf(channelList), false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
@@ -159,7 +180,7 @@ class AvengersIPTV : MainAPI() {
             is String -> {
                 val candidate = value.trim().replace("\\u0026", "&")
                 if (candidate.startsWith("http", true) &&
-                    (candidate.contains(".m3u8", true) || candidate.contains(".mp4", true) || candidate.contains(".mpd", true)) &&
+                    (candidate.contains(".m3u8", true) || candidate.contains(".mp4", true) || candidate.contains(".mpd", true) || candidate.contains(".ts", true)) &&
                     !candidate.contains("/drmproxy/", true) &&
                     !candidate.contains(".m4s", true) &&
                     !candidate.contains("license", true)
