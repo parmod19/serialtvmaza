@@ -12,7 +12,7 @@ class AvengersIPTV : MainAPI() {
     override var mainUrl = "https://bb.avengersiptv.online"
     override var name = "Avengers IPTV"
     override var lang = "hi"
-    override val hasMainPage = false
+    override val hasMainPage = true
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
@@ -87,6 +87,12 @@ class AvengersIPTV : MainAPI() {
                 }
             }
         }.distinctBy { it.url }
+    }
+
+    override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
+        if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
+        val response = app.get("$watchPage/search?q=", headers = headers)
+        return newHomePageResponse(request.name, parseSearch(response.text), false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
