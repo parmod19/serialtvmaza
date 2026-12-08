@@ -153,7 +153,7 @@ class AvengersIPTV : MainAPI() {
             is String -> {
                 val candidate = value.trim().replace("\\u0026", "&")
                 if (candidate.startsWith("http", true) &&
-                    (candidate.contains(".m3u8", true) || candidate.contains(".mp4", true)) &&
+                    (candidate.contains(".m3u8", true) || candidate.contains(".mp4", true) || candidate.contains(".mpd", true)) &&
                     !candidate.contains("/drmproxy/", true) &&
                     !candidate.contains(".m4s", true) &&
                     !candidate.contains("license", true)
@@ -184,7 +184,7 @@ class AvengersIPTV : MainAPI() {
             val doc = Jsoup.parse(body, playUrl)
             doc.select("video[src], video source[src], source[src]").forEach { node ->
                 val candidate = node.absUrl("src")
-                if ((candidate.contains(".m3u8", true) || candidate.contains(".mp4", true)) &&
+                if ((candidate.contains(".m3u8", true) || candidate.contains(".mp4", true) || candidate.contains(".mpd", true)) &&
                     !candidate.contains("/drmproxy/", true) &&
                     !candidate.contains(".m4s", true) &&
                     !candidate.contains("license", true)
@@ -195,7 +195,7 @@ class AvengersIPTV : MainAPI() {
         media.forEach { stream ->
             callback(newExtractorLink(
                 name, name, stream,
-                if (stream.contains(".m3u8", true)) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+                when { stream.contains(".m3u8", true) -> ExtractorLinkType.M3U8; stream.contains(".mpd", true) -> ExtractorLinkType.DASH; else -> ExtractorLinkType.VIDEO }
             ) {
                 this.referer = watchPage
                 this.quality = Qualities.Unknown.value
