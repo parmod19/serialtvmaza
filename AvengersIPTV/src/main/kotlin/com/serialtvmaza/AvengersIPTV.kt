@@ -91,8 +91,9 @@ class AvengersIPTV : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
-        val response = app.get("$watchPage/search?q=", headers = headers)
-        return newHomePageResponse(request.name, parseSearch(response.text), false)
+        // The API rejects empty q= requests with HTTP 400. Keep the home page
+        // available without making an invalid request; catalogue discovery uses search. 
+        return newHomePageResponse(request.name, emptyList(), false)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
