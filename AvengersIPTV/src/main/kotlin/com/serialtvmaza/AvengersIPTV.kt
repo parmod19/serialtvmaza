@@ -134,7 +134,7 @@ class AvengersIPTV(
 
     override suspend fun load(url: String): LoadResponse? {
         if (url.contains("/series?")) {
-            Regex("[?&]content_id=([A-Za-z0-9_-]+)").find(url)?.groupValues?.getOrNull(1)?.let(copyContentId)
+            Regex("[?&]content_id=([A-Za-z0-9_-]+)").find(url)?.groupValues?.getOrNull(1)?.let { id -> runCatching { copyContentId(id) } }
             val response = app.get(url, headers = headers)
             val root = runCatching { JSONTokener(response.text).nextValue() as? JSONObject }.getOrNull()
                 ?: return null
