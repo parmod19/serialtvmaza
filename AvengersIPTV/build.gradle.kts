@@ -1,4 +1,4 @@
-version = 2
+version = 3
 
 cloudstream {
     description = "Search catalogue for Avengers IPTV"
