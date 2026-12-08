@@ -16,7 +16,7 @@ class AvengersIPTV : MainAPI() {
     override val hasDownloadSupport = true
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries)
 
-    private val watchRoom = "TKD1UiCGgtAnrOBF"
+    private val watchRoom = "9iSNEukMrtB4CaeA"
     private val watchPage get() = "$mainUrl/watch/$watchRoom"
     private val headers = mapOf(
         "User-Agent" to USER_AGENT,
@@ -91,8 +91,7 @@ class AvengersIPTV : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse {
         if (page > 1) return newHomePageResponse(request.name, emptyList(), false)
-        // The API rejects empty q= requests with HTTP 400. Keep the home page
-        // available without making an invalid request; catalogue discovery uses search. 
+        // The API rejects empty q= requests with HTTP 400; discovery is via search.
         return newHomePageResponse(request.name, emptyList(), false)
     }
 
