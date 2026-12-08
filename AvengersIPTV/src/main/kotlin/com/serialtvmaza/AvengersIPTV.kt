@@ -67,7 +67,7 @@ class AvengersIPTV : MainAPI() {
                 ?: return@mapNotNull null
             val id = item.firstText("content_id", "id", "stream_id", "video_id", "item_id")
             val rawUrl = item.firstText("url", "link", "watch_url", "href", "permalink")
-            val kind = item.firstText("series_kind", "content_type", "type").orEmpty()
+            val kind = item.firstText("kind", "series_kind", "content_type", "type").orEmpty()
             val isSeries = kind.contains("serial", true) || kind.contains("series", true)
             val resultUrl = when {
                 !rawUrl.isNullOrBlank() && rawUrl.startsWith("http", true) -> rawUrl
