@@ -1,5 +1,4 @@
-version = 7
-
+version = 8
 cloudstream {
     description = "Search catalogue for Avengers IPTV"
     authors = listOf("parmod19")
