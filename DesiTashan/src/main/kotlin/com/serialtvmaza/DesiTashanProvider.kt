@@ -131,7 +131,8 @@ class DesiTashanProvider : MainAPI() {
         val episodes = ArrayList<Episode>()
         var n = 0
         for (c in ordered) {
-            val partCount = getEpisodePartCount(c.href)
+            // Keep series listing responsive: part discovery is deferred to playback.
+            val partCount = 1
             for (p in 1..partCount) {
                 n++
                 val label = listOfNotNull(
