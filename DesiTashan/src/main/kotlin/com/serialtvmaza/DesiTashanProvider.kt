@@ -237,21 +237,31 @@ class DesiTashanProvider : MainAPI() {
     // Read the episode's embedded getlink URL and count its available part tokens.
     // Keep this lightweight: show listing should not launch a WebView for every episode.
     private suspend fun getEpisodePartCount(pageUrl: String): Int {
-        return try {
+        // Fast path: many episode pages expose getlink.php directly in their HTML.
+        val directCount = try {
             val html = app.get(pageUrl, referer = "$mainUrl/").text.replace("&amp;", "&")
-            val links = Regex("""(?:https?:)?//[^"'\s<>]*getlink\.php\?[^"'\s<>]*|(?:/|\./|\.\./)?[^"'\s<>]*getlink\.php\?[^"'\s<>]*""", RegexOption.IGNORE_CASE)
+            val links = Regex("""(?:https?:)?//[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*|(?:/|\\./|\\../)?[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""", RegexOption.IGNORE_CASE)
                 .findAll(html)
                 .mapNotNull { match ->
                     try { URI(pageUrl).resolve(match.value.trimEnd(')', ';', ',')).toString() }
                     catch (_: Exception) { null }
                 }
                 .distinct()
-            val counts = links.map { link ->
-                Regex("""[?&](?:v|part\d+)=([^&"'\s]+)""", RegexOption.IGNORE_CASE)
+            links.maxOfOrNull { link ->
+                Regex("""[?&](?:v|part\\d+)=([^&"'\\s]+)""", RegexOption.IGNORE_CASE)
                     .findAll(link)
                     .count()
-            }
-            counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+            } ?: 0
+        } catch (_: Exception) {
+            0
+        }
+
+        if (directCount > 0) return directCount
+
+        // Fallback: execute the episode page's normal JavaScript in WebView and
+        // parse its generated getlink.php URL (including v, part2, part3...).
+        return try {
+            fetchTokens(pageUrl).size.coerceAtLeast(1)
         } catch (_: Exception) {
             1
         }
