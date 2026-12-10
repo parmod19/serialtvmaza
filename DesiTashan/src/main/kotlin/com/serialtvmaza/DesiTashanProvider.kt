@@ -53,8 +53,8 @@ class DesiTashanProvider : MainAPI() {
         val base = mainUrl + request.data
         val url = if (page <= 1) base else "${base}page/$page/"
         val doc = app.get(url, referer = "$mainUrl/").document
-        val items = doc.select("article.card")
-            .mapNotNull { it.toCard()?.toSearch() }
+        val items = extractCards(doc)
+            .map { it.toSearch() }
             .distinctBy { it.url }
         return newHomePageResponse(request.name, items, items.isNotEmpty())
     }
@@ -80,8 +80,7 @@ class DesiTashanProvider : MainAPI() {
         }
 
         if (out.isEmpty()) {
-            res.document.select("article.card").forEach { el ->
-                val c = el.toCard() ?: return@forEach
+            extractCards(res.document).forEach { c ->
                 if (seen.add(c.href)) {
                     out.add(newMovieSearchResponse(c.title, c.href, TvType.Movie) { this.posterUrl = c.poster })
                 }
@@ -105,14 +104,13 @@ class DesiTashanProvider : MainAPI() {
             .maxOrNull() ?: 1
 
         val cards = ArrayList<Card>()
-        cards.addAll(first.select("article.card").mapNotNull { it.toCard() })
+        cards.addAll(extractCards(first))
 
         val base = showUrl.trimEnd('/')
         // Fetch extra pages without adding a coroutine dependency to this plugin.
         for (p in 2..minOf(lastPage, maxEpisodePages)) {
             try {
-                cards.addAll(app.get("$base/page/$p/", referer = "$mainUrl/").document
-                    .select("article.card").mapNotNull { it.toCard() })
+                cards.addAll(extractCards(app.get("$base/page/$p/", referer = "$mainUrl/").document))
             } catch (_: Exception) {
                 // Continue if one archive page is unavailable.
             }
@@ -479,6 +477,49 @@ class DesiTashanProvider : MainAPI() {
             .distinctBy { it.second }
             .sortedBy { partOrder(it.first) }
             .toList()
+    }
+
+    // Prefer the site's original card markup, but fall back to episode links
+    // directly so a front-end card redesign cannot leave the CloudStream home blank.
+    private fun extractCards(root: Element): List<Card> {
+        val standard = root.select("article.card")
+            .mapNotNull { it.toCard() }
+            .distinctBy { it.href }
+        if (standard.isNotEmpty()) return standard
+
+        return root.select("a[href]").mapNotNull { a ->
+            val href = fixUrl(a.attr("href"))
+            if (!episodeUrlRegex.containsMatchIn(href)) return@mapNotNull null
+
+            val p1 = a.parent()
+            val p2 = p1?.parent()
+            val container = p2 ?: p1 ?: a
+            val img = a.selectFirst("img")
+                ?: p1?.selectFirst("img")
+                ?: p2?.selectFirst("img")
+            val title = a.text().trim()
+                .ifBlank { a.attr("title").trim() }
+                .ifBlank { img?.attr("alt")?.trim().orEmpty() }
+                .ifBlank { img?.attr("title")?.trim().orEmpty() }
+            if (title.isBlank()) return@mapNotNull null
+
+            val show = container.select("a[href*=/category/]")
+                .map { it.text().trim() to fixUrl(it.attr("href")) }
+                .filter { (name, _) -> name.isNotBlank() && title.startsWith(name, ignoreCase = true) }
+                .maxByOrNull { it.first.length }
+
+            Card(
+                title = title,
+                href = href,
+                poster = fixUrlNull(img?.let { it.absUrl("src").ifBlank { it.attr("src") } }),
+                epNo = Regex("(\\d+)")
+                    .find(container.selectFirst("span.episode-number-card")?.text().orEmpty())
+                    ?.groupValues?.get(1)?.toIntOrNull(),
+                date = container.selectFirst("div.episode-date-card")?.text()?.trim()?.ifBlank { null },
+                showName = show?.first,
+                showUrl = show?.second
+            )
+        }.distinctBy { it.href }
     }
 
     // ---------------- Helpers ----------------
