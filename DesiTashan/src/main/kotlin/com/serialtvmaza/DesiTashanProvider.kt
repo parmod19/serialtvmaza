@@ -459,8 +459,9 @@ class DesiTashanProvider : MainAPI() {
             val resolver = WebViewResolver(
                 interceptUrl = Regex("cs-done\\.invalid"),
                 additionalUrls = listOf(),
+                useOkhttp = false,
                 script = waitScript,
-                timeout = 25_000L
+                timeout = 45_000L
             )
             val resolved = app.get(pageUrl, referer = "$mainUrl/", interceptor = resolver)
             val signalUrl = resolved.url
