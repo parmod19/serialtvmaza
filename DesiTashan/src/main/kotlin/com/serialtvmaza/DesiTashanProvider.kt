@@ -3,9 +3,9 @@ package com.serialtvmaza
 import android.webkit.CookieManager
 import android.content.Intent
 import android.net.Uri
-import com.lagradost.cloudstream3.utils.AppContextUtils.getContext
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.network.WebViewResolver
 import org.jsoup.nodes.Element
@@ -319,7 +319,7 @@ class DesiTashanProvider : MainAPI() {
                     Intent.ACTION_VIEW,
                     Uri.parse("cloudstream-desitashan://verify?url=" + Uri.encode(pageUrl))
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                getContext().startActivity(handoff)
+                CloudStreamApp.context?.startActivity(handoff)
                 return emptyList()
             }
         } catch (_: Exception) { }
