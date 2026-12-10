@@ -186,7 +186,8 @@ class DesiTashanProvider : MainAPI() {
         val target = Regex("#part=(\\d+)$").find(data)?.groupValues?.get(1)?.toIntOrNull()
         val pageUrl = data.substringBefore("#part=")
 
-        val getlinkUrls = fetchGetlinkUrls(pageUrl).flatMap { expandPartUrls(it) }
+        // Keep v, part2, part3 together: the resolver needs the complete multi-part token set.
+        val getlinkUrls = fetchGetlinkUrls(pageUrl).distinct()
         if (getlinkUrls.isEmpty()) return false
 
         var found = false
