@@ -1,6 +1,9 @@
 package com.serialtvmaza
 
 import android.webkit.CookieManager
+import android.content.Intent
+import android.net.Uri
+import com.lagradost.cloudstream3.utils.AppContextUtils.getContext
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
@@ -301,8 +304,24 @@ class DesiTashanProvider : MainAPI() {
                 .toList()
 
         try {
-            val direct = extract(app.get(pageUrl, referer = "$mainUrl/").text)
+            val pageHtml = app.get(pageUrl, referer = "$mainUrl/").text
+            val direct = extract(pageHtml)
             if (direct.isNotEmpty()) return direct
+
+            // Cloudflare Turnstile must be completed by the user in the app's visible WebView.
+            // Do not attempt to solve, forge, or bypass the challenge in the provider.
+            if (
+                pageHtml.contains("stream-access-gate", ignoreCase = true) ||
+                pageHtml.contains("stream-unlock.php", ignoreCase = true) ||
+                pageHtml.contains("Complete verification to view the streaming sources", ignoreCase = true)
+            ) {
+                val handoff = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("cloudstream-desitashan://verify?url=" + Uri.encode(pageUrl))
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                getContext().startActivity(handoff)
+                return emptyList()
+            }
         } catch (_: Exception) { }
 
         val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
