@@ -131,7 +131,7 @@ class DesiTashanProvider : MainAPI() {
         val episodes = ArrayList<Episode>()
         var n = 0
         for (c in ordered) {
-            val partCount = 1
+            val partCount = getEpisodePartCount(c.href)
             for (p in 1..partCount) {
                 n++
                 val label = listOfNotNull(
@@ -186,9 +186,15 @@ class DesiTashanProvider : MainAPI() {
         val target = Regex("#part=(\\d+)$").find(data)?.groupValues?.get(1)?.toIntOrNull()
         val pageUrl = data.substringBefore("#part=")
 
-        // Keep v, part2, part3 together: the resolver needs the complete multi-part token set.
-        val getlinkUrls = fetchGetlinkUrls(pageUrl).distinct()
-        if (getlinkUrls.isEmpty()) return false
+        // A selected Part entry must resolve only its matching token.
+        val rawGetlinkUrls = fetchGetlinkUrls(pageUrl).distinct()
+        if (rawGetlinkUrls.isEmpty()) return false
+        val getlinkUrls = if (target != null) {
+            rawGetlinkUrls.flatMap { expandPartUrls(it) }.distinct()
+        } else {
+            rawGetlinkUrls
+        }
+        if (target != null && getlinkUrls.size > 1 && target > getlinkUrls.size) return false
 
         var found = false
         for ((idx, getlinkUrl) in getlinkUrls.withIndex()) {
@@ -226,6 +232,29 @@ class DesiTashanProvider : MainAPI() {
             }
         }
         return found
+    }
+
+    // Read the episode's embedded getlink URL and count its available part tokens.
+    // Keep this lightweight: show listing should not launch a WebView for every episode.
+    private suspend fun getEpisodePartCount(pageUrl: String): Int {
+        return try {
+            val html = app.get(pageUrl, referer = "$mainUrl/").text.replace("&amp;", "&")
+            val links = Regex("""(?:https?:)?//[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*|(?:/|\\./|\\../)?[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .mapNotNull { match ->
+                    try { URI(pageUrl).resolve(match.value.trimEnd(')', ';', ',')).toString() }
+                    catch (_: Exception) { null }
+                }
+                .distinct()
+            val counts = links.map { link ->
+                Regex("""[?&](?:v|part\\d+)=([^&"'\\s]+)""", RegexOption.IGNORE_CASE)
+                    .findAll(link)
+                    .count()
+            }
+            counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+        } catch (_: Exception) {
+            1
+        }
     }
 
     // A single hjs getlink URL can contain v (part 1), part2, part3...
