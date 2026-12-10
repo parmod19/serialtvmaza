@@ -239,7 +239,7 @@ class DesiTashanProvider : MainAPI() {
     private suspend fun getEpisodePartCount(pageUrl: String): Int {
         return try {
             val html = app.get(pageUrl, referer = "$mainUrl/").text.replace("&amp;", "&")
-            val links = Regex("""(?:https?:)?//[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*|(?:/|\\./|\\../)?[^"'\\s<>]*getlink\\.php\\?[^"'\\s<>]*""", RegexOption.IGNORE_CASE)
+            val links = Regex("""(?:https?:)?//[^"'\s<>]*getlink\.php\?[^"'\s<>]*|(?:/|\./|\.\./)?[^"'\s<>]*getlink\.php\?[^"'\s<>]*""", RegexOption.IGNORE_CASE)
                 .findAll(html)
                 .mapNotNull { match ->
                     try { URI(pageUrl).resolve(match.value.trimEnd(')', ';', ',')).toString() }
@@ -247,7 +247,7 @@ class DesiTashanProvider : MainAPI() {
                 }
                 .distinct()
             val counts = links.map { link ->
-                Regex("""[?&](?:v|part\\d+)=([^&"'\\s]+)""", RegexOption.IGNORE_CASE)
+                Regex("""[?&](?:v|part\d+)=([^&"'\s]+)""", RegexOption.IGNORE_CASE)
                     .findAll(link)
                     .count()
             }
