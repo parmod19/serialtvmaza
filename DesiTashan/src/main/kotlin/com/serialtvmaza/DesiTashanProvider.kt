@@ -303,8 +303,20 @@ class DesiTashanProvider : MainAPI() {
                 .distinct()
                 .toList()
 
+        // WebView cookies must be attached to the very first provider request after the
+        // user completes Turnstile; otherwise this request sees the locked page again.
+        val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
+        val requestHeaders = buildMap {
+            if (!cookies.isNullOrBlank()) put("Cookie", cookies)
+            WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+        }
+
         try {
-            val pageHtml = app.get(pageUrl, referer = "$mainUrl/").text
+            val pageHtml = app.get(
+                pageUrl,
+                headers = requestHeaders,
+                referer = "$mainUrl/"
+            ).text
             val direct = extract(pageHtml)
             if (direct.isNotEmpty()) return direct
 
@@ -313,7 +325,8 @@ class DesiTashanProvider : MainAPI() {
             if (
                 pageHtml.contains("stream-access-gate", ignoreCase = true) ||
                 pageHtml.contains("stream-unlock.php", ignoreCase = true) ||
-                pageHtml.contains("Complete verification to view the streaming sources", ignoreCase = true)
+                pageHtml.contains("Complete verification to view the streaming sources", ignoreCase = true) ||
+                pageHtml.contains("\"verify\":true", ignoreCase = true)
             ) {
                 val handoff = Intent(
                     Intent.ACTION_VIEW,
@@ -324,7 +337,6 @@ class DesiTashanProvider : MainAPI() {
             }
         } catch (_: Exception) { }
 
-        val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
         if (!cookies.isNullOrBlank()) {
             val headers = buildMap {
                 put("Cookie", cookies)
