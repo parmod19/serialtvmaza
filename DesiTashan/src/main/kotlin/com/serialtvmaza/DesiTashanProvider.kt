@@ -202,9 +202,18 @@ class DesiTashanProvider : MainAPI() {
         for ((idx, getlinkUrl) in getlinkUrls.withIndex()) {
             if (target != null && getlinkUrls.size > 1 && idx != target - 1) continue
             try {
+                val playbackHeaders = buildMap {
+                    put("X-Requested-With", "XMLHttpRequest")
+                    try {
+                        CookieManager.getInstance().getCookie(pageUrl)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { put("Cookie", it) }
+                    } catch (_: Exception) { }
+                    WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+                }
                 val response = app.get(
                     getlinkUrl,
-                    headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                    headers = playbackHeaders,
                     referer = pageUrl
                 )
                 // getlink.php redirects to a short-lived, signed play.php download URL.
