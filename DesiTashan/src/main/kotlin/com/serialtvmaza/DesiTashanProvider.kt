@@ -1,8 +1,11 @@
 package com.serialtvmaza
 
 import android.webkit.CookieManager
+import android.content.Intent
+import android.net.Uri
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.*
+import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.utils.*
 import com.lagradost.cloudstream3.network.WebViewResolver
 import org.jsoup.nodes.Element
@@ -199,9 +202,18 @@ class DesiTashanProvider : MainAPI() {
         for ((idx, getlinkUrl) in getlinkUrls.withIndex()) {
             if (target != null && getlinkUrls.size > 1 && idx != target - 1) continue
             try {
+                val playbackHeaders = buildMap {
+                    put("X-Requested-With", "XMLHttpRequest")
+                    try {
+                        CookieManager.getInstance().getCookie(pageUrl)
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { put("Cookie", it) }
+                    } catch (_: Exception) { }
+                    WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+                }
                 val response = app.get(
                     getlinkUrl,
-                    headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
+                    headers = playbackHeaders,
                     referer = pageUrl
                 )
                 // getlink.php redirects to a short-lived, signed play.php download URL.
@@ -300,12 +312,40 @@ class DesiTashanProvider : MainAPI() {
                 .distinct()
                 .toList()
 
+        // WebView cookies must be attached to the very first provider request after the
+        // user completes Turnstile; otherwise this request sees the locked page again.
+        val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
+        val requestHeaders = buildMap {
+            if (!cookies.isNullOrBlank()) put("Cookie", cookies)
+            WebViewResolver.webViewUserAgent?.let { put("User-Agent", it) }
+        }
+
         try {
-            val direct = extract(app.get(pageUrl, referer = "$mainUrl/").text)
+            val pageHtml = app.get(
+                pageUrl,
+                headers = requestHeaders,
+                referer = "$mainUrl/"
+            ).text
+            val direct = extract(pageHtml)
             if (direct.isNotEmpty()) return direct
+
+            // Cloudflare Turnstile must be completed by the user in the app's visible WebView.
+            // Do not attempt to solve, forge, or bypass the challenge in the provider.
+            if (
+                pageHtml.contains("stream-access-gate", ignoreCase = true) ||
+                pageHtml.contains("stream-unlock.php", ignoreCase = true) ||
+                pageHtml.contains("Complete verification to view the streaming sources", ignoreCase = true) ||
+                pageHtml.contains("\"verify\":true", ignoreCase = true)
+            ) {
+                val handoff = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("cloudstream-desitashan://verify?url=" + Uri.encode(pageUrl))
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                CloudStreamApp.context?.startActivity(handoff)
+                return emptyList()
+            }
         } catch (_: Exception) { }
 
-        val cookies = try { CookieManager.getInstance().getCookie(pageUrl) } catch (_: Exception) { null }
         if (!cookies.isNullOrBlank()) {
             val headers = buildMap {
                 put("Cookie", cookies)
