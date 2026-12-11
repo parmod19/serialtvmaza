@@ -31,14 +31,19 @@ class DesiTashanPlugin : Plugin() {
             val load = Button(settingsContext).apply { text = "Open episode for verification" }
             val browser = WebView(settingsContext).apply {
                 settings.javaScriptEnabled = true
-                WebViewResolver.webViewUserAgent = settings.userAgentString
                 settings.domStorageEnabled = true
                 settings.loadsImagesAutomatically = true
                 CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                // Use the actual Android WebView default UA for both the visible browser
+                // and the provider's follow-up HTTP requests. Do not substitute a spoofed
+                // Chrome UA: CloudStream's WebViewResolver warns that overriding its UA
+                // can make Cloudflare verification fail.
+                WebViewResolver.webViewUserAgent = settings.userAgentString
+
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        // Persist the WebView's normal first-party cookie store for the
-                        // provider's subsequent WebViewResolver session.
                         CookieManager.getInstance().flush()
                     }
                 }
